@@ -6,12 +6,15 @@ import { IMPOSTER_WORDS } from './words';
 export type ImposterRole = 'imposter' | 'crew';
 export type RoundWinner = 'imposter' | 'group';
 export type ImposterClueMode = 'spoken' | 'typed';
+type ImposterPhase = 'reveal' | 'clue' | 'clueEnd' | 'vote' | 'guess' | 'result';
 
 export interface ImposterState {
-  round: number;
-  totalRounds: number;
+  gameNumber: number;
+  clueRound: number;
   imposterCount: number;
   clueMode: ImposterClueMode;
+  trackClues: boolean;
+  votingEnabled: boolean;
   category: string;
   secretWord: string;
   randomSeed: number;
@@ -19,6 +22,7 @@ export interface ImposterState {
   imposters: string[];
   acknowledged: Record<string, boolean>;
   clues: Record<string, string>;
+  clueHistory: Array<Record<string, string>>;
   votes: Record<string, string>;
   identifiedPlayer: string | null;
   identifiedImposter: boolean;
@@ -29,20 +33,22 @@ export interface ImposterState {
   roundWinner: RoundWinner | null;
   roundWinnerIds: string[];
   scores: Record<string, number>;
-  matchWinners: string[];
-  nextRoundRequested: boolean;
+  transition: ImposterPhase | null;
 }
 
 export interface ImposterPlayerView {
-  round: number;
-  totalRounds: number;
+  gameNumber: number;
+  clueRound: number;
   imposterCount: number;
   clueMode: ImposterClueMode;
+  trackClues: boolean;
+  votingEnabled: boolean;
   category: string;
   ownRole: ImposterRole;
   ownSecretWord: string | null;
   acknowledged: Record<string, boolean>;
   clues: Record<string, string>;
+  clueHistory: Array<Record<string, string>>;
   votes: Record<string, string>;
   identifiedPlayer: string | null;
   tieVote: boolean;
@@ -52,7 +58,6 @@ export interface ImposterPlayerView {
   roundWinner: RoundWinner | null;
   roundWinnerIds: string[];
   scores: Record<string, number>;
-  matchWinners: string[];
 }
 
 function settingNumber(settings: Readonly<Record<string, GameSettingValue>>, key: string, fallback: number): number {
@@ -60,16 +65,16 @@ function settingNumber(settings: Readonly<Record<string, GameSettingValue>>, key
   return typeof value === 'number' ? value : fallback;
 }
 
-function makeRound(
+function makeGame(
   playOrder: readonly string[],
-  round: number,
-  totalRounds: number,
+  gameNumber: number,
   imposterCount: number,
   clueMode: ImposterClueMode,
+  trackClues: boolean,
+  votingEnabled: boolean,
   scores: Record<string, number>,
   random: () => number,
   randomSeed: number,
-  matchWinners: string[] = [],
 ): ImposterState {
   const wordIndex = Math.floor(random() * IMPOSTER_WORDS.length);
   const word = IMPOSTER_WORDS[wordIndex];
@@ -79,10 +84,12 @@ function makeRound(
   imposters.forEach((id) => { roles[id] = 'imposter'; });
 
   return {
-    round,
-    totalRounds,
+    gameNumber,
+    clueRound: 1,
     imposterCount,
     clueMode,
+    trackClues,
+    votingEnabled,
     category: word.category,
     secretWord: word.word,
     randomSeed,
@@ -90,6 +97,7 @@ function makeRound(
     imposters,
     acknowledged: Object.fromEntries(playOrder.map((id) => [id, false])),
     clues: {},
+    clueHistory: [],
     votes: {},
     identifiedPlayer: null,
     identifiedImposter: false,
@@ -100,8 +108,7 @@ function makeRound(
     roundWinner: null,
     roundWinnerIds: [],
     scores,
-    matchWinners,
-    nextRoundRequested: false,
+    transition: null,
   };
 }
 
@@ -119,6 +126,24 @@ function winnerIds(G: ImposterState, winner: RoundWinner): string[] {
     .map(([id]) => id);
 }
 
+function nextGame(G: ImposterState, playOrder: readonly string[]): ImposterState {
+  const randomSeed = (Math.imul(G.randomSeed, 1664525) + G.gameNumber + 1013904223) >>> 0;
+  return {
+    ...makeGame(
+      playOrder,
+      G.gameNumber + 1,
+      G.imposterCount,
+      G.clueMode,
+      G.trackClues,
+      G.votingEnabled,
+      G.scores,
+      seededRandom(randomSeed),
+      randomSeed,
+    ),
+    transition: 'reveal',
+  };
+}
+
 export const imposterGame: GameDefinition<ImposterState> = {
   id: 'imposter-word',
   name: 'Imposter Word',
@@ -127,14 +152,6 @@ export const imposterGame: GameDefinition<ImposterState> = {
   startingPhase: 'reveal',
   settings: {
     host: [
-      {
-        key: 'rounds',
-        label: 'Rounds',
-        description: 'How many rounds to play.',
-        type: 'select',
-        defaultValue: 3,
-        options: [3, 5, 7].map((value) => ({ label: String(value), value })),
-      },
       {
         key: 'imposters',
         label: 'Imposters',
@@ -154,15 +171,25 @@ export const imposterGame: GameDefinition<ImposterState> = {
           { label: 'Type clues', value: 'typed' },
         ],
       },
+      {
+        key: 'trackClues',
+        label: 'Track clue turns',
+        description: 'Ask every player to confirm a clue each time around. Turn off to speak freely.',
+        type: 'toggle',
+        defaultValue: true,
+      },
+      {
+        key: 'voting',
+        label: 'Voting',
+        description: 'Allow one vote after the group has finished all clue rounds.',
+        type: 'toggle',
+        defaultValue: true,
+      },
     ],
   },
   setup: ({ numPlayers, playOrder, random, settings }) => {
-    const totalRounds = settingNumber(settings, 'rounds', 3);
     const imposterCount = settingNumber(settings, 'imposters', 1);
     const clueMode = settings.clueMode;
-    if (!Number.isInteger(totalRounds) || totalRounds < 1 || totalRounds > 7) {
-      throw new RangeError('Imposter rounds must be from 1 to 7.');
-    }
     if (!Number.isInteger(imposterCount) || imposterCount < 1 || imposterCount >= numPlayers) {
       throw new RangeError('Imposter count must leave at least one crew player.');
     }
@@ -171,7 +198,17 @@ export const imposterGame: GameDefinition<ImposterState> = {
     }
     const scores = Object.fromEntries(playOrder.map((id) => [id, 0]));
     const randomSeed = Math.floor(random() * 0x100000000) >>> 0;
-    return makeRound(playOrder, 1, totalRounds, imposterCount, clueMode, scores, random, randomSeed);
+    return makeGame(
+      playOrder,
+      1,
+      imposterCount,
+      clueMode,
+      settings.trackClues !== false,
+      settings.voting !== false,
+      scores,
+      random,
+      randomSeed,
+    );
   },
   moves: {},
   nextPlayer: (currentPlayer, playOrder) =>
@@ -179,15 +216,19 @@ export const imposterGame: GameDefinition<ImposterState> = {
   firstPlayer: (playOrder) => playOrder[0],
   phases: {
     reveal: {
+      onBegin: ({ G }) => ({ ...G, transition: null }),
       moves: {
         revealReady: ({ G, playerID }) => {
           if (G.acknowledged[playerID]) return INVALID_MOVE;
           return { ...G, acknowledged: { ...G.acknowledged, [playerID]: true } };
         },
       },
-      endIf: ({ G }) => Object.values(G.acknowledged).every(Boolean) ? { next: 'clue' } : undefined,
+      endIf: ({ G }) => Object.values(G.acknowledged).every(Boolean)
+        ? { next: G.trackClues ? 'clue' : 'clueEnd' }
+        : undefined,
     },
     clue: {
+      onBegin: ({ G }) => ({ ...G, transition: null }),
       moves: {
         submitClue: ({ G, playerID }, clueArg) => {
           if (typeof clueArg !== 'string') return INVALID_MOVE;
@@ -201,9 +242,32 @@ export const imposterGame: GameDefinition<ImposterState> = {
         },
       },
       endIf: ({ G, ctx }) =>
-        ctx.playOrder.every((id) => G.clues[id] !== undefined) ? { next: 'vote' } : undefined,
+        ctx.playOrder.every((id) => G.clues[id] !== undefined) ? { next: 'clueEnd' } : undefined,
+    },
+    clueEnd: {
+      moves: {
+        nextClueRound: ({ G }) => ({
+          ...G,
+          clueRound: G.clueRound + 1,
+          clues: {},
+          acknowledged: Object.fromEntries(Object.keys(G.roles).map((id) => [id, false])),
+          clueHistory: G.trackClues ? [...G.clueHistory, G.clues] : G.clueHistory,
+          transition: G.trackClues ? 'clue' : null,
+        }),
+        startVote: ({ G }) => G.votingEnabled
+          ? {
+            ...G,
+            clueHistory: G.trackClues ? [...G.clueHistory, G.clues] : G.clueHistory,
+            transition: 'vote',
+          }
+          : INVALID_MOVE,
+        nextGame: ({ G, ctx }) => nextGame(G, ctx.playOrder),
+      },
+      endIf: ({ G }) => G.transition ? { next: G.transition } : undefined,
+      onBegin: ({ G }) => ({ ...G, transition: null }),
     },
     vote: {
+      onBegin: ({ G }) => ({ ...G, transition: null }),
       moves: {
         castVote: ({ G, ctx, playerID }, voteArg) => {
           if (typeof voteArg !== 'string') return INVALID_MOVE;
@@ -289,46 +353,27 @@ export const imposterGame: GameDefinition<ImposterState> = {
     },
     result: {
       moves: {
-        nextRound: ({ G, ctx }) => {
-          if (G.round >= G.totalRounds) {
-            const highScore = Math.max(...Object.values(G.scores));
-            const matchWinners = Object.entries(G.scores)
-              .filter(([, score]) => score === highScore)
-              .map(([id]) => id);
-            return { ...G, matchWinners };
-          }
-          const randomSeed = (Math.imul(G.randomSeed, 1664525) + G.round + 1013904223) >>> 0;
-          const nextRound = makeRound(
-            ctx.playOrder,
-            G.round + 1,
-            G.totalRounds,
-            G.imposterCount,
-            G.clueMode ?? 'spoken',
-            G.scores,
-            seededRandom(randomSeed),
-            randomSeed,
-          );
-          return { ...nextRound, nextRoundRequested: true };
-        },
+        nextGame: ({ G, ctx }) => nextGame(G, ctx.playOrder),
       },
-      endIf: ({ G }) => G.nextRoundRequested ? { next: 'reveal' } : undefined,
+      endIf: ({ G }) => G.transition === 'reveal' ? { next: 'reveal' } : undefined,
+      onBegin: ({ G }) => ({ ...G, transition: null }),
     },
   },
-  endIf: ({ G }) => G.matchWinners.length
-    ? { winners: G.matchWinners }
-    : undefined,
   playerView: ({ G, playerID }) => {
     const ownRole = G.roles[playerID];
     return {
-      round: G.round,
-      totalRounds: G.totalRounds,
+      gameNumber: G.gameNumber,
+      clueRound: G.clueRound,
       imposterCount: G.imposterCount,
-      clueMode: G.clueMode ?? 'spoken',
+      clueMode: G.clueMode,
+      trackClues: G.trackClues,
+      votingEnabled: G.votingEnabled,
       category: G.category,
       ownRole,
       ownSecretWord: ownRole === 'crew' ? G.secretWord : null,
       acknowledged: G.acknowledged,
       clues: G.clues,
+      clueHistory: G.clueHistory,
       votes: G.identifiedPlayer !== null || G.tieVote ? G.votes : {},
       identifiedPlayer: G.identifiedPlayer,
       tieVote: G.tieVote,
@@ -338,7 +383,6 @@ export const imposterGame: GameDefinition<ImposterState> = {
       roundWinner: G.roundWinner,
       roundWinnerIds: G.roundWinnerIds,
       scores: G.scores,
-      matchWinners: G.matchWinners,
     };
   },
 };

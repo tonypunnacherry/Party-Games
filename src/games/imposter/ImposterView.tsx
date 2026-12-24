@@ -19,21 +19,22 @@ export function ImposterView({ G, ctx, playerID, topology, onMove }: ImposterVie
     <section class="game-board" aria-label="Imposter Word game">
       <header class="game-heading">
         <div>
-          <p class="eyebrow">{ctx.gameover ? 'MATCH COMPLETE' : `ROUND ${G.round} OF ${G.totalRounds}`}</p>
+          <p class="eyebrow">GAME {G.gameNumber}</p>
           <h1>Imposter Word</h1>
         </div>
         <span class="mode-chip">{topology === 'shared-board' ? 'Shared board' : 'Your view'}</span>
       </header>
 
-      <progress value={G.round} max={G.totalRounds} aria-label={`Round ${G.round} of ${G.totalRounds}`} />
-      <div class="score-row" aria-label="Player scores">
-        {ctx.playOrder.map((id) => (
-          <div class={`score-card ${id === playerID ? 'is-you' : ''}`} key={id}>
-            <span>{id === playerID ? 'You' : playerName(id)}</span>
-            <strong>{G.scores[id] ?? 0}</strong>
-          </div>
-        ))}
-      </div>
+      {G.votingEnabled && (
+        <div class="score-row" aria-label="Player scores">
+          {ctx.playOrder.map((id) => (
+            <div class={`score-card ${id === playerID ? 'is-you' : ''}`} key={id}>
+              <span>{id === playerID ? 'You' : playerName(id)}</span>
+              <strong>{G.scores[id] ?? 0}</strong>
+            </div>
+          ))}
+        </div>
+      )}
 
       {ctx.phase === 'reveal' && (
         <div class="play-area game-table imposter-stage">
@@ -44,7 +45,7 @@ export function ImposterView({ G, ctx, playerID, topology, onMove }: ImposterVie
             </>
           ) : (
             <>
-              <p class="eyebrow">PASS AND PLAY · PRIVATE SEAT</p>
+              <p class="eyebrow">GAME {G.gameNumber} · PRIVATE SEAT</p>
               {isActive ? (
                 <>
                   <h2>{G.category}</h2>
@@ -65,7 +66,7 @@ export function ImposterView({ G, ctx, playerID, topology, onMove }: ImposterVie
 
       {ctx.phase === 'clue' && (
         <div class="play-area game-table imposter-stage">
-          <p class="eyebrow">CLUE ROUND · {Object.keys(G.clues).length + 1} OF {ctx.numPlayers}</p>
+          <p class="eyebrow">CLUE ROUND {G.clueRound} · {Object.keys(G.clues).length + 1} OF {ctx.numPlayers}</p>
           <h2>{isActive ? 'Your turn to clue' : `Listening to ${playerName(ctx.currentPlayer)}`}</h2>
           <p class="turn-message">
             {isActive
@@ -91,11 +92,46 @@ export function ImposterView({ G, ctx, playerID, topology, onMove }: ImposterVie
         </div>
       )}
 
+      {ctx.phase === 'clueEnd' && (
+        <div class="play-area game-table imposter-stage">
+          <p class="eyebrow">CLUE ROUND {G.clueRound} COMPLETE</p>
+          <h2>{G.trackClues ? 'Ready for another round?' : 'Keep discussing or finish this game'}</h2>
+          <p class="turn-message">
+            {isActive
+              ? G.votingEnabled
+                ? 'The same word and roles stay in play. Continue clueing, vote when ready, or skip the vote.'
+                : 'The same word and roles stay in play. Continue at your own pace, or deal a new word.'
+              : `Waiting for ${playerName(ctx.currentPlayer)} to choose what happens next.`}
+          </p>
+          {isActive && (
+            <div class="choice-grid">
+              <button class="button" onClick={() => onMove('nextClueRound')}>Another clue round</button>
+              {G.votingEnabled && (
+                <button class="button button-primary" onClick={() => onMove('startVote')}>Vote now</button>
+              )}
+              <button class="button button-secondary" onClick={() => onMove('nextGame')}>
+                {G.votingEnabled ? 'Skip vote and deal a new word' : 'Deal a new word'}
+              </button>
+            </div>
+          )}
+          {G.clueHistory.length > 0 && G.clueMode === 'typed' && (
+            <details>
+              <summary>Review earlier clue rounds</summary>
+              {G.clueHistory.map((roundClues, index) => (
+                <p key={index}>
+                  Round {index + 1}: {ctx.playOrder.map((id) => roundClues[id] ?? '').filter(Boolean).join(' · ')}
+                </p>
+              ))}
+            </details>
+          )}
+        </div>
+      )}
+
       {ctx.phase === 'vote' && (
         <div class="play-area game-table imposter-stage">
-          <p class="eyebrow">CLUES COMPLETE · VOTE NOW</p>
+          <p class="eyebrow">AFTER {G.clueRound} CLUE ROUND{G.clueRound === 1 ? '' : 'S'} · FINAL VOTE</p>
           <h2>{isActive ? 'Who is the imposter?' : `${playerName(ctx.currentPlayer)} is voting`}</h2>
-          <p class="turn-message">{isActive ? 'Choose one player. Votes stay hidden until everyone has voted.' : 'The group has finished the clue round. Voting is underway.'}</p>
+          <p class="turn-message">{isActive ? 'Choose one player. Votes stay hidden until everyone has voted.' : 'The group has finished clueing. The final vote is underway.'}</p>
           {isActive && (
             <div class="choice-grid">
               {ctx.playOrder.filter((id) => id !== playerID).map((id) => (
@@ -125,7 +161,7 @@ export function ImposterView({ G, ctx, playerID, topology, onMove }: ImposterVie
 
       {ctx.phase === 'result' && (
         <div class="play-area game-table imposter-stage">
-          <p class="eyebrow">ROUND {G.round} RESULT</p>
+          <p class="eyebrow">GAME {G.gameNumber} RESULT</p>
           {G.tieVote
             ? <h2>No majority — no elimination.</h2>
             : G.guessCorrect !== null
@@ -139,14 +175,11 @@ export function ImposterView({ G, ctx, playerID, topology, onMove }: ImposterVie
           {G.identifiedPlayer && (
             <p>{G.tieVote ? 'No unique vote' : `${playerName(G.identifiedPlayer)} was identified.`}</p>
           )}
-          {ctx.gameover ? (
-            <h2>{G.matchWinners.length === 1 ? `${playerName(G.matchWinners[0])} wins the match!` : 'The match is a tie!'}</h2>
-          ) : ctx.currentPlayer === playerID ? (
-            <button class="button button-primary" onClick={() => onMove('nextRound')}>
-              Next round
+          {ctx.currentPlayer === playerID ? (
+            <button class="button button-primary" onClick={() => onMove('nextGame')}>
+              Play again
             </button>
-          ) : <p>Waiting for {playerName(ctx.currentPlayer)} to start the next round.</p>}
-          {ctx.gameover && <p>The match is complete.</p>}
+          ) : <p>Waiting for {playerName(ctx.currentPlayer)} to start another game.</p>}
         </div>
       )}
     </section>

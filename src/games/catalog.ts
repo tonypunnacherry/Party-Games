@@ -121,7 +121,7 @@ function isCompatibleHighCardState(value: unknown): value is EngineState<HighCar
 }
 
 function isCompatibleImposterState(value: unknown): value is EngineState<ImposterState> {
-  if (!isCompatibleEngineState(value, ['reveal', 'clue', 'vote', 'guess', 'result'], 3, 10)) return false;
+  if (!isCompatibleEngineState(value, ['reveal', 'clue', 'clueEnd', 'vote', 'guess', 'result'], 3, 10)) return false;
   const game = value.G;
   const players = value.ctx.playOrder;
   const roles = game.roles;
@@ -130,18 +130,26 @@ function isCompatibleImposterState(value: unknown): value is EngineState<Imposte
   const votes = game.votes;
   const scores = game.scores;
   if (
-    !Number.isInteger(game.round) ||
-    !Number.isInteger(game.totalRounds) ||
-    ![3, 5, 7].includes(game.totalRounds as number) ||
-    (game.round as number) < 1 ||
-    (game.round as number) > (game.totalRounds as number) ||
+    !Number.isInteger(game.gameNumber) ||
+    (game.gameNumber as number) < 1 ||
+    !Number.isInteger(game.clueRound) ||
+    (game.clueRound as number) < 1 ||
     !Number.isInteger(game.imposterCount) ||
     (game.imposterCount as number) < 1 ||
     (game.imposterCount as number) >= players.length ||
-    (game.clueMode !== undefined && game.clueMode !== 'spoken' && game.clueMode !== 'typed') ||
+    (game.clueMode !== 'spoken' && game.clueMode !== 'typed') ||
+    typeof game.trackClues !== 'boolean' ||
+    typeof game.votingEnabled !== 'boolean' ||
     typeof game.category !== 'string' ||
     typeof game.secretWord !== 'string' ||
     typeof game.randomSeed !== 'number' ||
+    (game.transition !== null &&
+      game.transition !== 'reveal' &&
+      game.transition !== 'clue' &&
+      game.transition !== 'clueEnd' &&
+      game.transition !== 'vote' &&
+      game.transition !== 'guess' &&
+      game.transition !== 'result') ||
     !Array.isArray(game.imposters) ||
     game.imposters.length !== game.imposterCount ||
     !game.imposters.every((id) => typeof id === 'string' && players.includes(id)) ||
@@ -149,7 +157,9 @@ function isCompatibleImposterState(value: unknown): value is EngineState<Imposte
     !isRecord(acknowledged) ||
     !isRecord(clues) ||
     !isRecord(votes) ||
-    !isRecord(scores)
+    !isRecord(scores) ||
+    !Array.isArray(game.clueHistory) ||
+    !game.clueHistory.every((entry) => isRecord(entry) && Object.values(entry).every((clue) => typeof clue === 'string'))
   ) return false;
   return players.every((id) =>
     (roles[id] === 'imposter' || roles[id] === 'crew') &&
