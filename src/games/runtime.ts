@@ -14,6 +14,7 @@ export interface GameViewProps {
   G: unknown;
   ctx: RuntimeGameState['ctx'];
   playerID: string;
+  playerNames: Readonly<Record<string, string>>;
   topology: 'symmetric' | 'shared-board';
   localSettings: Readonly<Record<string, GameSettingValue>>;
   move: (name: string, ...args: unknown[]) => void;

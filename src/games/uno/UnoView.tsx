@@ -1,9 +1,11 @@
 import { useState } from 'preact/hooks';
+import { CardGameLayout, CardHand, CardHandCard, CardPile, CardTableSurface, CardTokens } from '../../ui/cards/CardTable';
+import { playerDisplayName } from '../../ui/playerNames';
 import type { UnoCard, UnoPlayerViewState, UnoProps } from './game';
 
 export interface UnoViewProps extends UnoProps {}
 
-export function UnoView({ G, ctx, playerID, topology, onMove }: UnoViewProps) {
+export function UnoView({ G, ctx, playerID, playerNames, topology, onMove }: UnoViewProps) {
   const [wildCardID, setWildCardID] = useState<string | null>(null);
   const ownHand = G.hands[playerID];
   const hand = Array.isArray(ownHand) ? ownHand : [];
@@ -34,8 +36,9 @@ export function UnoView({ G, ctx, playerID, topology, onMove }: UnoViewProps) {
       <div class="score-row" aria-label="Player scores">
         {Object.entries(G.scores).map(([id, score]) => (
           <div class={`score-card ${id === playerID ? 'is-you' : ''}`} key={id}>
-            <span>{id === playerID ? 'You' : `Player ${Number(id) + 1}`}</span>
-            <strong>{score} / {G.targetScore}</strong>
+            <span>{id === playerID ? 'You' : playerDisplayName(playerNames, id)}</span>
+            <CardTokens count={score} label="points" />
+            <small>of {G.targetScore}</small>
           </div>
         ))}
       </div>
@@ -49,54 +52,99 @@ export function UnoView({ G, ctx, playerID, topology, onMove }: UnoViewProps) {
         </div>
       ) : G.roundOver ? (
         <div class="round-result game-table uno-result">
-          <h2>{G.roundWinner === playerID ? 'You win the round!' : `Player ${Number(G.roundWinner ?? 0) + 1} wins the round!`}</h2>
+          <h2>{G.roundWinner === playerID ? 'You win the round!' : `${playerDisplayName(playerNames, G.roundWinner ?? '0')} wins the round!`}</h2>
           {G.roundWinner === playerID && (
             <button class="button button-primary" onClick={() => onMove('nextRound')}>Next round</button>
           )}
         </div>
       ) : (
         <>
-          <div class="uno-play-area game-table uno-table">
-            <div>
-              <p class="eyebrow">Active color</p>
-              <strong>{G.activeColor}</strong>
-            </div>
-            <div class={`uno-discard ${G.topCard ? `uno-card-${G.topCard.color}` : ''}`} aria-label={`Top discard card: ${G.topCard ? colorName(G.topCard) + ' ' + cardText(G.topCard) : 'none'}`}>
-              {G.topCard ? (
-                <>
-                  <span class="uno-card-corner">{cardText(G.topCard)}</span>
-                  <strong>{cardText(G.topCard)}</strong>
-                  <span class="uno-card-corner uno-card-corner-bottom">{cardText(G.topCard)}</span>
-                </>
-              ) : '—'}
-            </div>
-            <div>
-              <p class="eyebrow">Draw pile</p>
-              <strong>{G.drawPileCount} cards</strong>
-            </div>
+          <div class="uno-hand-counts" aria-label="Hand counts">
+            {Object.entries(G.hands).map(([id, cards]) => (
+              <span key={id}>{id === playerID ? 'You' : `Player ${Number(id) + 1}`}: {typeof cards === 'number' ? cards : cards.length}</span>
+            ))}
           </div>
 
-          <p class="turn-message">
-            {isMyTurn
-              ? G.pendingDrawnCardId ? 'You drew a playable card. Play it or it will stay in your hand?' : 'Your turn'
-              : `Waiting for Player ${Number(ctx.currentPlayer) + 1}`}
-          </p>
+          <CardGameLayout className="uno-game-layout">
+            <CardTableSurface label="Four-Color Shed card table" className="uno-table">
+              <div class="uno-active-color">
+                <span>Active color</span>
+                <strong class={`uno-color-swatch uno-card-${G.activeColor}`}>{G.activeColor}</strong>
+              </div>
+              <CardPile
+                label="Draw pile"
+                count={G.drawPileCount}
+                position={{ x: 25, y: 48 }}
+                cardBack={<span class="uno-pile-back" aria-hidden="true">✦</span>}
+                onClick={() => onMove('drawCard')}
+                disabled={!isMyTurn || ctx.gameover !== undefined || G.roundOver || G.pendingDrawnCardId !== null}
+                allowEmptyClick
+              />
+              <CardPile
+                label="Discard pile"
+                count={G.discardPileCount}
+                position={{ x: 75, y: 48 }}
+                topCard={G.topCard
+                  ? <UnoCardFace card={G.topCard} className="uno-discard" />
+                  : undefined}
+                onCardDrop={isMyTurn ? (cardId) => {
+                  const card = hand.find((held) => held.id === cardId);
+                  if (!card || !playable(card)) return;
+                  if (card.color === 'wild') {
+                    setWildCardID(card.id);
+                  } else {
+                    onMove('playCard', card.id);
+                  }
+                } : undefined}
+              />
 
-          {G.unoPending && isMyTurn && G.unoPending !== playerID && (
-            <button class="button" onClick={() => onMove('catchUno', G.unoPending)}>Catch missing call</button>
-          )}
+              <div class="uno-table-status">
+                <p class="turn-message">
+                  {isMyTurn
+                    ? G.pendingDrawnCardId ? 'You drew a playable card. Play it or pass?' : 'Your turn'
+                    : `Waiting for ${playerDisplayName(playerNames, ctx.currentPlayer)}`}
+                </p>
+                {isMyTurn && G.pendingDrawnCardId === null && (
+                  <p class="uno-table-hint">Tap the draw pile or play a card from your hand.</p>
+                )}
+                {G.pendingDrawnCardId && isMyTurn && (
+                  <button class="button" onClick={() => onMove('passTurn')}>Keep the card and pass</button>
+                )}
+                {G.unoPending && isMyTurn && G.unoPending !== playerID && (
+                  <button class="button" onClick={() => onMove('catchUno', G.unoPending)}>Catch missing call</button>
+                )}
+                {isMyTurn && hand.length <= 2 && hand.length > 0 && !G.unoAnnounced[playerID] && (
+                  <button class="button" onClick={() => onMove('announceUno')}>Call one card</button>
+                )}
+                {wildCardID && isMyTurn && (
+                  <div class="uno-color-picker" aria-label="Choose a color">
+                    <p>Choose the next color</p>
+                    {(['red', 'yellow', 'green', 'blue'] as const).map((color) => (
+                      <button
+                        class={`uno-color-choice uno-card-${color}`}
+                        key={color}
+                        onClick={() => {
+                          onMove('playCard', wildCardID, color);
+                          setWildCardID(null);
+                        }}
+                      >
+                        {color}
+                      </button>
+                    ))}
+                    <button class="text-button" onClick={() => setWildCardID(null)}>Cancel</button>
+                  </div>
+                )}
+              </div>
+            </CardTableSurface>
 
-          {isMyTurn && hand.length <= 2 && hand.length > 0 && !G.unoAnnounced[playerID] && (
-            <button class="button" onClick={() => onMove('announceUno')}>Call one card</button>
-          )}
-
-          <div class={`uno-hand ${topology === 'shared-board' ? 'uno-hand-shared' : ''}`} aria-label="Your hand">
+            <CardHand label="Your hand" count={hand.length} className="uno-card-hand">
             {hand.map((card) => (
-              <button
-                class={`uno-card uno-card-${card.color} ${playable(card) ? 'is-playable' : ''}`}
+              <CardHandCard
+                className={`uno-card uno-card-${card.color} ${playable(card) ? 'is-playable' : ''}`}
                 key={card.id}
+                cardId={card.id}
+                label={`${colorName(card)} ${cardText(card)}`}
                 disabled={!playable(card)}
-                aria-label={`${colorName(card)} ${cardText(card)}`}
                 onClick={() => {
                   if (card.color !== 'wild') {
                     onMove('playCard', card.id);
@@ -105,42 +153,13 @@ export function UnoView({ G, ctx, playerID, topology, onMove }: UnoViewProps) {
                   }
                 }}
               >
-                <span class="uno-card-corner">{cardText(card)}</span>
-                <strong>{cardText(card)}</strong>
-                <span class="uno-card-corner uno-card-corner-bottom">{cardText(card)}</span>
-              </button>
+                <UnoCardContents card={card} />
+              </CardHandCard>
             ))}
-          </div>
-          {wildCardID && isMyTurn && (
-            <div class="uno-color-picker" aria-label="Choose a color">
-              <p>Choose the next color</p>
-              {(['red', 'yellow', 'green', 'blue'] as const).map((color) => (
-                <button
-                  class={`uno-color-choice uno-card-${color}`}
-                  key={color}
-                  onClick={() => {
-                    onMove('playCard', wildCardID, color);
-                    setWildCardID(null);
-                  }}
-                >
-                  {color}
-                </button>
-              ))}
-              <button class="text-button" onClick={() => setWildCardID(null)}>Cancel</button>
-            </div>
-          )}
-
-          {isMyTurn && G.pendingDrawnCardId === null && (
-            <button class="button button-primary" onClick={() => onMove('drawCard')}>Draw one</button>
-          )}
+            </CardHand>
+          </CardGameLayout>
         </>
       )}
-
-      <div class="uno-hand-counts" aria-label="Hand counts">
-        {Object.entries(G.hands).map(([id, cards]) => (
-          <span key={id}>{id === playerID ? 'You' : `Player ${Number(id) + 1}`}: {typeof cards === 'number' ? cards : cards.length}</span>
-        ))}
-      </div>
     </section>
   );
 }
@@ -159,6 +178,24 @@ function cardText(card: UnoCard): string {
 
 function colorName(card: UnoCard): string {
   return card.color === 'wild' ? 'Wild' : card.color;
+}
+
+function UnoCardFace({ card, className }: { card: UnoCard; className: string }) {
+  return (
+    <div class={`${className} uno-card-${card.color}`} aria-label={`${colorName(card)} ${cardText(card)}`}>
+      <UnoCardContents card={card} />
+    </div>
+  );
+}
+
+function UnoCardContents({ card }: { card: UnoCard }) {
+  return (
+    <>
+      <span class="uno-card-corner">{cardText(card)}</span>
+      <strong>{cardText(card)}</strong>
+      <span class="uno-card-corner uno-card-corner-bottom">{cardText(card)}</span>
+    </>
+  );
 }
 
 

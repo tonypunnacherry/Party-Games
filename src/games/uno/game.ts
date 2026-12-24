@@ -53,6 +53,7 @@ export interface UnoProps {
   G: UnoPlayerViewState;
   ctx: EngineContext;
   playerID: string;
+  playerNames: Readonly<Record<string, string>>;
   topology: ScreenTopology;
   onMove: (move: string, ...args: unknown[]) => void;
 }

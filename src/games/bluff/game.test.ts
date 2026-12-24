@@ -53,6 +53,25 @@ describe('Bluff', () => {
     expect(BLUFF_RANK_NAMES[resolved.G.currentRank]).toBe('Two');
   });
 
+  it('lets any player who has not passed call bluff', () => {
+    const engine = new GameEngine(bluffGame, 3, undefined, () => 0.5);
+    const card = engine.getState().G.hands['0'].find((item) => item.rank !== 0)!;
+    engine.dispatch('0', 'layCards', [[card.id]]);
+
+    expect(engine.getState().G.challengeCandidate).toBe('1');
+    engine.dispatch('2', 'challengeClaim');
+    expect(engine.getState().G.resolution?.challengerID).toBe('2');
+  });
+
+  it('does not allow a player who already let the claim ride to challenge', () => {
+    const engine = new GameEngine(bluffGame, 3, undefined, () => 0.5);
+    const card = engine.getState().G.hands['0'][0];
+    engine.dispatch('0', 'layCards', [[card.id]]);
+    engine.dispatch('1', 'acceptClaim');
+
+    expect(() => engine.dispatch('1', 'challengeClaim')).toThrow(/turn/);
+  });
+
   it('gives a truthful challenge pile to the challenger', () => {
     const engine = new GameEngine(bluffGame, 3, undefined, () => 0.5);
     const ace = engine.getState().G.hands['0'].find((card) => card.rank === 0)!;

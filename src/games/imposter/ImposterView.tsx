@@ -1,17 +1,19 @@
 import type { EngineContext, ScreenTopology } from '../../engine/types';
 import { useState } from 'preact/hooks';
 import type { ImposterPlayerView } from './game';
+import { playerDisplayName } from '../../ui/playerNames';
 
 export interface ImposterViewProps {
   G: ImposterPlayerView;
   ctx: EngineContext;
   playerID: string;
+  playerNames: Readonly<Record<string, string>>;
   topology: ScreenTopology;
   onMove: (move: string, ...args: unknown[]) => void;
 }
 
-export function ImposterView({ G, ctx, playerID, topology, onMove }: ImposterViewProps) {
-  const playerName = (id: string) => `Player ${Number(id) + 1}`;
+export function ImposterView({ G, ctx, playerID, playerNames, topology, onMove }: ImposterViewProps) {
+  const playerName = (id: string) => playerDisplayName(playerNames, id);
   const isActive = ctx.currentPlayer === playerID;
   const acknowledged = G.acknowledged[playerID];
 

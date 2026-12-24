@@ -1,16 +1,20 @@
 import type { HighCardState } from './game';
 import type { ScreenTopology } from '../../engine/types';
+import { CardTableSurface, CardTokens } from '../../ui/cards/CardTable';
+import { playerDisplayName } from '../../ui/playerNames';
 
 interface HighCardViewProps {
   G: Omit<HighCardState, 'hands'> & { hands: Record<string, number[] | number> };
   ctx: { currentPlayer: string; phase: string; gameover?: unknown };
   playerID: string;
+  playerNames: Readonly<Record<string, string>>;
   topology: ScreenTopology;
   cardStyle: string;
   onPlay: () => void;
 }
 
-export function HighCardView({ G, ctx, playerID, topology, cardStyle, onPlay }: HighCardViewProps) {
+export function HighCardView({ G, ctx, playerID, playerNames, topology, cardStyle, onPlay }: HighCardViewProps) {
+  const playerName = (id: string) => playerDisplayName(playerNames, id);
   const hand = G.hands[playerID];
   const myCard = G.played[playerID] ?? (Array.isArray(hand) ? hand[0] : undefined);
   const canPlay = ctx.phase === 'play' &&
@@ -39,11 +43,14 @@ export function HighCardView({ G, ctx, playerID, topology, cardStyle, onPlay }: 
         {Object.entries(G.scores).map(([id, score]) => (
           <div class={`score-card ${id === playerID ? 'is-you' : ''}`} key={id}>
             <span>{id === playerID ? 'You' : playerName(id)}</span>
-            <strong>{score}</strong>
+            <CardTokens count={score} label="round wins" />
           </div>
         ))}
       </div>
-      <div class={`play-area game-table high-card-table ${showingRoundResult ? 'round-reveal' : ''} ${isMatchOver ? 'match-finished' : ''}`}>
+      <CardTableSurface
+        label="High Card table"
+        className={`play-area high-card-table ${showingRoundResult ? 'round-reveal' : ''} ${isMatchOver ? 'match-finished' : ''}`}
+      >
         {isMatchOver ? (
           <div class="match-result">
             <span class="result-confetti" aria-hidden="true">🏆</span>
@@ -100,14 +107,10 @@ export function HighCardView({ G, ctx, playerID, topology, cardStyle, onPlay }: 
             </button>
           </>
         )}
-      </div>
+      </CardTableSurface>
       <p class="game-note">Highest card wins each round. The player with the most round wins takes the match.</p>
     </section>
   );
-}
-
-function playerName(id: string): string {
-  return `Player ${Number(id) + 1}`;
 }
 
 function HighCardFace({ value, large = false, className = '' }: { value: number; large?: boolean; className?: string }) {

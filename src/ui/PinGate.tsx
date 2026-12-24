@@ -1,19 +1,19 @@
 import { useState } from 'preact/hooks';
 
 interface PinGateProps {
-  seatId: string;
+  seatName: string;
   error?: string;
   onUnlock: (pin: string) => void;
   onBack: () => void;
 }
 
-export function PinGate({ seatId, error, onUnlock, onBack }: PinGateProps) {
+export function PinGate({ seatName, error, onUnlock, onBack }: PinGateProps) {
   const [pin, setPin] = useState('');
   return (
     <section class="pin-gate" role="dialog" aria-modal="true" aria-labelledby="pin-title">
       <div class="pin-icon">🔒</div>
       <p class="eyebrow">PRIVATE PLAYER TAB</p>
-      <h1 id="pin-title">Player {Number(seatId) + 1}</h1>
+      <h1 id="pin-title">{seatName}</h1>
       <p class="muted">Enter this player’s PIN to reveal their private game view.</p>
       <input
         type="password"

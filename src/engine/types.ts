@@ -95,6 +95,12 @@ export interface GameDefinition<G> {
   playOrder?: (numPlayers: number) => string[];
   firstPlayer?: (playOrder: readonly string[]) => string;
   nextPlayer?: (currentPlayer: string, playOrder: readonly string[], G: G) => string;
+  allowMoveOutOfTurn?: (args: {
+    G: G;
+    ctx: EngineContext;
+    playerID: string;
+    moveName: string;
+  }) => boolean;
   endIf?: (context: Omit<GameMoveContext<G>, 'playerID'>) => unknown;
   playerView?: (context: Omit<GameMoveContext<G>, 'playerID'> & { playerID: string }) => unknown;
 }

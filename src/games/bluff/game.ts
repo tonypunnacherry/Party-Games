@@ -44,6 +44,7 @@ export interface BluffPlayerView {
   lastClaim: (Omit<BluffClaim, 'cards'> & { count: number; revealedCards: BluffCard[] | null }) | null;
   claimWindow: 'open' | 'resolved' | null;
   challengeCandidate: string | null;
+  passedPlayerIDs: string[];
   resolution: BluffResolution | null;
   winner: string | null;
 }
@@ -73,6 +74,13 @@ export const bluffGame: GameDefinition<BluffState> = {
   minPlayers: 3,
   maxPlayers: 8,
   startingPhase: 'play',
+  allowMoveOutOfTurn: ({ G, ctx, playerID, moveName }) =>
+    moveName === 'challengeClaim' &&
+    ctx.phase === 'challenge' &&
+    G.claimWindow === 'open' &&
+    G.lastClaim !== null &&
+    G.lastClaim.playerID !== playerID &&
+    !G.passedPlayerIDs.includes(playerID),
   setup: ({ playOrder, random }) => {
     const deck = shuffle(createDeck(), random);
     const hands: Record<string, BluffCard[]> = {};
@@ -152,7 +160,12 @@ export const bluffGame: GameDefinition<BluffState> = {
       },
       moves: {
         challengeClaim: ({ G, ctx, playerID }) => {
-          if (G.claimWindow !== 'open' || G.challengeCandidate !== playerID || !G.lastClaim) {
+          if (
+            G.claimWindow !== 'open' ||
+            !G.lastClaim ||
+            G.lastClaim.playerID === playerID ||
+            G.passedPlayerIDs.includes(playerID)
+          ) {
             return INVALID_MOVE;
           }
           const claim = G.lastClaim;
@@ -258,6 +271,7 @@ export const bluffGame: GameDefinition<BluffState> = {
       lastClaim: viewClaim,
       claimWindow: G.claimWindow,
       challengeCandidate: G.challengeCandidate,
+      passedPlayerIDs: G.passedPlayerIDs,
       resolution: G.resolution,
       winner: G.winner,
     } satisfies BluffPlayerView;

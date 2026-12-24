@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import type { GameSettingDefinition, GameSettingValue } from '../engine/types';
 import type { GeneralLocalSettings } from '../engine/LocalSettingsStore';
 
@@ -30,6 +30,7 @@ interface LobbyScreenProps {
   onAddLocalSeat: () => void;
   onSetPin: (seatId: string, pin: string) => void;
   onRemovePin: (seatId: string) => void;
+  onPlayerNameChange: (seatId: string, name: string) => void;
   onStart: () => void;
   onDiscardRoom: () => void;
   isHost: boolean;
@@ -60,6 +61,7 @@ export function LobbyScreen({
   onAddLocalSeat,
   onSetPin,
   onRemovePin,
+  onPlayerNameChange,
   onStart,
   onDiscardRoom,
   isHost,
@@ -100,13 +102,30 @@ export function LobbyScreen({
       </section>
       <div class="player-list">
         <h2>Players <span>{connectedCount} joined</span></h2>
-        {players.map((player) => (
-          <div class="player-row" key={player.id}>
-            <span class="player-avatar">{player.name === 'You' || player.name.endsWith('(you)') ? '⭐' : '🙂'}</span>
-            <span>{player.name}</span>
-            <span class={`connection-state ${player.connected ? 'online' : ''}`}>{player.connected ? 'Joined' : 'Not connected'}</span>
-          </div>
-        ))}
+        {players.map((player) => {
+          const localSeat = localSeatIds.includes(player.id) && !player.id.startsWith('pending-');
+          return (
+            <div class="player-row" key={player.id}>
+              <span class="player-avatar">{player.name === 'You' || player.name.endsWith('(you)') ? '⭐' : '🙂'}</span>
+              <div class="player-row-main">
+                <div class="player-row-title">
+                  {(isHost || localSeat) && !player.id.startsWith('pending-')
+                    ? <PlayerNameField player={player} onSave={onPlayerNameChange} />
+                    : <span class="player-name">{player.name}</span>}
+                  <span class={`connection-state ${player.connected ? 'online' : ''}`}>{player.connected ? 'Joined' : 'Not connected'}</span>
+                </div>
+                {localSeat && (
+                  <SeatPinRow
+                    seatName={player.name}
+                    protected={protectedSeatIds.includes(player.id)}
+                    onSet={(pin) => onSetPin(player.id, pin)}
+                    onRemove={() => onRemovePin(player.id)}
+                  />
+                )}
+              </div>
+            </div>
+          );
+        })}
       </div>
       {isHost && <button class="button button-secondary add-player" onClick={onAddPlayer}>＋ Invite a player — show QR code</button>}
       {canAddSeats && <button class="button button-secondary add-player" onClick={onAddLocalSeat}>＋ Add another player on this device</button>}
@@ -160,25 +179,43 @@ export function LobbyScreen({
           </>
         )}
       </section>
-      <section class="seat-security">
-        <h2>This device’s player tabs</h2>
-        <p class="muted">Optional PINs keep each player’s private cards hidden when you pass this device around.</p>
-        {localSeatIds.filter((seatId) => !seatId.startsWith('pending-')).map((seatId) => (
-          <SeatPinRow
-            key={seatId}
-            seatId={seatId}
-            protected={protectedSeatIds.includes(seatId)}
-            onSet={(pin) => onSetPin(seatId, pin)}
-            onRemove={() => onRemovePin(seatId)}
-          />
-        ))}
-      </section>
       {isHost && (
         <button class="text-button discard-room-button" onClick={onDiscardRoom}>
           End room and discard saved game
         </button>
       )}
     </section>
+  );
+}
+
+function PlayerNameField({
+  player,
+  onSave,
+}: {
+  player: LobbyPlayer;
+  onSave: (seatId: string, name: string) => void;
+}) {
+  const [draft, setDraft] = useState(player.name);
+  useEffect(() => setDraft(player.name), [player.name]);
+
+  const save = () => {
+    const name = draft.trim().slice(0, 24);
+    if (name !== player.name) onSave(player.id, name);
+  };
+
+  return (
+    <input
+      class="player-name-input"
+      type="text"
+      maxLength={24}
+      aria-label={`Name for ${player.name}`}
+      value={draft}
+      onInput={(event) => setDraft((event.currentTarget as HTMLInputElement).value)}
+      onBlur={save}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') event.currentTarget.blur();
+      }}
+    />
   );
 }
 
@@ -289,12 +326,12 @@ function GameSettingControl({
 }
 
 function SeatPinRow({
-  seatId,
+  seatName,
   protected: protectedSeat,
   onSet,
   onRemove,
 }: {
-  seatId: string;
+  seatName: string;
   protected: boolean;
   onSet: (pin: string) => void;
   onRemove: () => void;
@@ -304,11 +341,10 @@ function SeatPinRow({
 
   return (
     <div class="seat-pin-row">
-      <span>{seatId.startsWith('pending-') ? 'New seat' : `Player ${Number(seatId) + 1}`}</span>
       {protectedSeat ? (
         <>
-          <span class="pin-status">PIN protected</span>
-          <button class="text-button" onClick={onRemove}>Remove PIN</button>
+          <span class="pin-status">PIN set</span>
+          <button class="text-button" aria-label={`Remove PIN for ${seatName}`} onClick={onRemove}>Remove PIN</button>
         </>
       ) : showForm ? (
         <>
@@ -319,7 +355,7 @@ function SeatPinRow({
             minLength={4}
             maxLength={8}
             autoComplete="new-password"
-            aria-label={`Set PIN for Player ${Number(seatId) + 1}`}
+            aria-label={`Set PIN for ${seatName}`}
             placeholder="4–8 digit PIN"
             value={pin}
             onInput={(event) => setPin((event.currentTarget as HTMLInputElement).value)}
@@ -334,7 +370,7 @@ function SeatPinRow({
           <button class="text-button" onClick={() => setShowForm(false)}>Cancel</button>
         </>
       ) : (
-        <button class="text-button" onClick={() => setShowForm(true)}>Add optional PIN</button>
+        <button class="text-button" aria-label={`Set PIN for ${seatName}`} onClick={() => setShowForm(true)}>Set PIN</button>
       )}
     </div>
   );

@@ -71,7 +71,12 @@ export class GameEngine<G> {
     const { G, ctx } = this.state;
     if (ctx.gameover !== undefined) throw new Error('The game is already over.');
     if (!ctx.playOrder.includes(playerID)) throw new Error(`Unknown player seat: ${playerID}`);
-    if (playerID !== ctx.currentPlayer) throw new Error(`It is ${ctx.currentPlayer}'s turn.`);
+    if (
+      playerID !== ctx.currentPlayer &&
+      !this.game.allowMoveOutOfTurn?.({ G, ctx, playerID, moveName })
+    ) {
+      throw new Error(`It is ${ctx.currentPlayer}'s turn.`);
+    }
 
     const phase = this.game.phases?.[ctx.phase];
     const move = phase?.moves?.[moveName] ?? this.game.moves[moveName];
