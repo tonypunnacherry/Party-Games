@@ -56,6 +56,35 @@ describe('game constructs', () => {
 });
 
 describe('GameBridge', () => {
+  it('lets the host advance timed game scenes without changing the active local seat', () => {
+    const game: GameDefinition<{ scene: string }> = {
+      id: 'host-scene-test',
+      name: 'host-scene-test',
+      startingPhase: 'reveal',
+      setup: () => ({ scene: 'result' }),
+      moves: {},
+      phases: {
+        reveal: {
+          moves: { advance: ({ G }) => ({ scene: `${G.scene}-done` }) },
+          endIf: () => ({ next: 'play' }),
+        },
+        play: { moves: {} },
+      },
+    };
+    const bridge = new GameBridge({
+      game,
+      numPlayers: 2,
+      playerID: '1',
+      isHost: true,
+    });
+
+    bridge.hostMove('0', 'advance');
+    expect(bridge.getRawState()?.ctx.phase).toBe('play');
+    expect(bridge.getRawState()?.G.scene).toBe('result-done');
+    expect(bridge.getPlayerID()).toBe('1');
+    bridge.stop();
+  });
+
   it('authorizes several seats per peer and distributes a private view for each seat', () => {
     const listeners = new Set<(peerId: string, message: unknown) => void>();
     const statusListeners = new Set<(status: { peerId: string; connected: boolean }) => void>();
@@ -277,6 +306,10 @@ describe('SessionStore', () => {
     restored.saveSeatId(1, '4');
     expect(restored.getSeatId(1)).toBe('4');
     expect(restored.getHostPeerId()).toBe('peer-2');
+    restored.saveLastScreen('game');
+    restored.saveLastRole('join');
+    expect(restored.getLastScreen()).toBe('game');
+    expect(restored.getLastRole()).toBe('join');
     expect(restored.getHostSnapshot()).toEqual({ matchId: 'demo', state: { scores: [1, 2] } });
     restored.clearHostSnapshot();
     expect(restored.getHostSnapshot()).toBeUndefined();

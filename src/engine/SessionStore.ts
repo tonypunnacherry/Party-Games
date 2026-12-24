@@ -10,6 +10,8 @@ interface SessionData {
   seatIds?: Record<string, string>;
   hostPeerId?: string;
   hostSnapshot?: HostSnapshot;
+  lastScreen?: 'home' | 'pairing' | 'lobby' | 'game';
+  lastRole?: 'host' | 'join';
 }
 
 const STORAGE_KEY = 'hotspot-party-session-v1';
@@ -89,6 +91,30 @@ export class SessionStore {
     const data = this.read();
     delete data.hostSnapshot;
     this.write(data);
+  }
+
+  saveLastScreen(screen: NonNullable<SessionData['lastScreen']>): void {
+    const data = this.read();
+    data.lastScreen = screen;
+    this.write(data);
+  }
+
+  getLastScreen(): SessionData['lastScreen'] {
+    const screen = this.read().lastScreen;
+    return screen === 'home' || screen === 'pairing' || screen === 'lobby' || screen === 'game'
+      ? screen
+      : undefined;
+  }
+
+  saveLastRole(role: NonNullable<SessionData['lastRole']>): void {
+    const data = this.read();
+    data.lastRole = role;
+    this.write(data);
+  }
+
+  getLastRole(): SessionData['lastRole'] {
+    const role = this.read().lastRole;
+    return role === 'host' || role === 'join' ? role : undefined;
   }
 
   private read(): SessionData {

@@ -3,24 +3,62 @@ import { GameEngine } from '../../engine/GameEngine';
 import { highCardGame } from './game';
 
 describe('Hotspot High-Card', () => {
-  it('keeps unplayed cards private and scores the winner after all turns', () => {
-    const engine = new GameEngine(highCardGame, 2, undefined, () => 0);
+  it('keeps hands private and reveals a round before starting the next one', () => {
+    const engine = new GameEngine(highCardGame, 2, undefined, () => 0.5);
     const initialHands = engine.getState().G.hands;
     const firstView = engine.getPlayerView('0').G as {
       hands: Record<string, number[] | number>;
     };
+
+    expect(initialHands['0']).toHaveLength(13);
+    expect(initialHands['1']).toHaveLength(13);
     expect(firstView.hands['0']).toEqual(initialHands['0']);
-    expect(typeof firstView.hands['0']).toBe('object');
-    expect(firstView.hands['1']).toBe(1);
+    expect(firstView.hands['1']).toBe(13);
 
     engine.dispatch('0', 'playCard');
     expect(engine.getState().ctx.currentPlayer).toBe('1');
     engine.dispatch('1', 'playCard');
-    expect(engine.getState().ctx.gameover).toBe(true);
-    const winner = Object.entries(initialHands).find(([, hand]) =>
-      hand[0] === Math.max(...Object.values(initialHands).map((value) => value[0])),
-    )?.[0];
-    expect(winner).toBeDefined();
-    expect(engine.getState().G.scores[winner ?? '']).toBe(1);
+    expect(engine.getState().ctx.phase).toBe('reveal');
+    expect(engine.getState().G.round).toBe(1);
+    expect(engine.getState().G.roundWinners).toEqual(['0', '1']);
+    expect(Object.values(engine.getState().G.played).every((card) => card !== null)).toBe(true);
+
+    engine.dispatch('0', 'nextRound');
+    expect(engine.getState().ctx.phase).toBe('play');
+    expect(engine.getState().G.round).toBe(2);
+    expect(engine.getState().G.roundWinners).toEqual([]);
+    expect(Object.values(engine.getState().G.played).every((card) => card === null)).toBe(true);
+    expect(engine.getState().G.hands['0']).toHaveLength(12);
+  });
+
+  it('ends after 13 rounds and records the match winner', () => {
+    const engine = new GameEngine(highCardGame, 2, undefined, () => 0.5);
+
+    for (let round = 1; round <= 13; round += 1) {
+      engine.dispatch('0', 'playCard');
+      engine.dispatch('1', 'playCard');
+      expect(engine.getState().ctx.phase).toBe('reveal');
+      if (round < 13) engine.dispatch('0', 'nextRound');
+    }
+
+    expect(engine.getState().G.round).toBe(13);
+    expect(engine.getState().ctx.gameover).toBeUndefined();
+    engine.dispatch('0', 'nextRound');
+    expect(engine.getState().ctx.gameover).toEqual({ winners: ['0', '1'] });
+    expect(engine.getState().G.matchWinners).toEqual(['0', '1']);
+  });
+
+  it('uses the host-selected round count for the match length', () => {
+    const engine = new GameEngine(highCardGame, 2, undefined, () => 0.5, { rounds: 3 });
+
+    for (let round = 1; round <= 3; round += 1) {
+      engine.dispatch('0', 'playCard');
+      engine.dispatch('1', 'playCard');
+      if (round < 3) engine.dispatch('0', 'nextRound');
+    }
+
+    expect(engine.getState().G.totalRounds).toBe(3);
+    engine.dispatch('0', 'nextRound');
+    expect(engine.getState().ctx.gameover).toEqual({ winners: ['0', '1'] });
   });
 });

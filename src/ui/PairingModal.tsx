@@ -31,13 +31,14 @@ export function PairingModal({
 }: PairingModalProps) {
   const [qrData, setQrData] = useState('');
   const [scannerOpen, setScannerOpen] = useState(false);
-  const [manualOpen, setManualOpen] = useState(false);
   const [manualValue, setManualValue] = useState('');
   const [cameraError, setCameraError] = useState('');
+  const [copyFeedback, setCopyFeedback] = useState('');
   const scanner = useRef<Html5Qrcode | null>(null);
 
   useEffect(() => {
     let active = true;
+    setCopyFeedback('');
     if (!signal) {
       setQrData('');
       return;
@@ -84,63 +85,79 @@ export function PairingModal({
 
   const isHost = role === 'host';
   const waiting = step === 'waiting';
-  const prompt = waiting
-    ? 'Waiting for your friend to finish scanning…'
-    : isHost
-      ? '1. Show this QR code to your friend.  2. Scan their reply code.'
-      : step === 'offer'
-        ? '1. Scan the host’s QR code.  2. Show your reply code to the host.'
-        : 'Show this reply code to the host.';
+
+  const copySignal = async () => {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable in this browser.');
+      await navigator.clipboard.writeText(signal);
+      setCopyFeedback(`${step === 'answer' ? 'Reply' : 'Host'} code copied. Paste it in the other tab.`);
+    } catch (cause) {
+      setCameraError(errorMessage(cause));
+    }
+  };
 
   return (
-    <div class="modal-backdrop">
-      <section class="pairing-panel" role="dialog" aria-modal="true" aria-labelledby="pairing-title">
+    <section class={`pairing-panel pairing-inline ${isHost ? 'host-pairing' : 'join-pairing'}`} aria-labelledby="pairing-title">
         <button class="close-button" aria-label="Close pairing" onClick={onClose}>×</button>
-        <p class="eyebrow">QUICK PAIRING</p>
-        <h1 id="pairing-title">{isHost ? 'Bring your friends in' : 'Join the party'}</h1>
-        <p class="pairing-prompt">{prompt}</p>
+        <p class="eyebrow">{isHost ? 'HOST A ROOM' : 'JOIN A ROOM'}</p>
+        <h1 id="pairing-title">
+          {isHost ? waiting ? 'Connecting player' : 'Invite players' : step === 'answer' ? 'Send your reply' : 'Enter host code'}
+        </h1>
+        <p class="pairing-prompt">
+          {isHost
+            ? waiting
+              ? 'Keep this tab open. The room will open automatically when your friend connects.'
+              : 'Share your invite code. Friends use it to join, then send their reply code back here.'
+            : step === 'answer'
+              ? 'Copy this reply code and paste it into the host tab. Keep this tab open.'
+              : 'Paste the host’s invite code below, or scan the code from the host’s screen.'}
+        </p>
         <div class="mode-toggle" role="group" aria-label="Connection mode">
           <button disabled={modeDisabled} class={!internetMode ? 'selected' : ''} onClick={() => onModeChange(false)}>Offline hotspot</button>
           <button disabled={modeDisabled} class={internetMode ? 'selected' : ''} onClick={() => onModeChange(true)}>Internet STUN</button>
         </div>
+        <p class="mode-hint">{internetMode ? 'Both tabs must use Internet STUN.' : 'Use Offline when devices share Wi-Fi or a hotspot.'}</p>
         {signal && !waiting && (
-          <div class="qr-frame">
-            {qrData ? <img src={qrData} alt={`${step} pairing QR code`} /> : <div class="qr-loading">Preparing QR…</div>}
-          </div>
+          <section class="pairing-code-card">
+            <h2>{step === 'answer' ? 'Your reply code' : 'Your host invite code'}</h2>
+            <div class="qr-frame">
+              {qrData ? <img src={qrData} alt={`${step === 'answer' ? 'Reply' : 'Host invite'} QR code`} /> : <div class="qr-loading">Preparing QR…</div>}
+            </div>
+            <button class="button button-secondary" onClick={() => void copySignal()}>
+              Copy {step === 'answer' ? 'reply' : 'invite'} code
+            </button>
+            {copyFeedback && <p class="copy-feedback" role="status">{copyFeedback}</p>}
+          </section>
         )}
         {waiting && <div class="waiting-dots" aria-label="Waiting for connection"><i /><i /><i /></div>}
         {error && <p class="error-message" role="alert">{error}</p>}
         {cameraError && <p class="error-message" role="alert">{cameraError}</p>}
-        {scannerOpen && <div id="pairing-reader" class="camera-view" />}
         {!waiting && !(role === 'join' && step === 'answer') && (
-          <button class="button button-primary scan-button" onClick={() => setScannerOpen(!scannerOpen)}>
-            {scannerOpen ? 'Close camera' : `Scan ${isHost ? 'reply' : 'host'} QR code`}
-          </button>
-        )}
-        {isHost && signal && step === 'offer' && (
-          <button class="text-button" onClick={onContinue}>Go to lobby (local seats are welcome)</button>
-        )}
-        <details class="manual-drawer" open={manualOpen} onToggle={(event) => setManualOpen((event.currentTarget as HTMLDetailsElement).open)}>
-          <summary>Camera not working?</summary>
-          <label for="manual-signal">Paste a pairing code</label>
-          <textarea
-            id="manual-signal"
-            value={manualValue}
-            onInput={(event) => setManualValue((event.currentTarget as HTMLTextAreaElement).value)}
-            placeholder="Paste the code your friend sent"
-            rows={3}
-          />
-          <button class="button button-secondary" disabled={!manualValue.trim()} onClick={() => onScan(manualValue.trim())}>
-            Use pairing code
-          </button>
-          {signal && (
-            <button class="text-button" onClick={() => void navigator.clipboard?.writeText(signal)}>
-              Copy my pairing code
+          <section class="pairing-input-card">
+            <h2>{isHost ? 'Connect a friend' : 'Join the host room'}</h2>
+            <label for="manual-signal">{isHost ? 'Paste the player reply code' : 'Paste the host invite code'}</label>
+            <textarea
+              id="manual-signal"
+              value={manualValue}
+              onInput={(event) => setManualValue((event.currentTarget as HTMLTextAreaElement).value)}
+              placeholder={isHost ? 'Paste reply code here' : 'Paste host invite code here'}
+              rows={3}
+            />
+            <button class="button button-primary" disabled={!manualValue.trim()} onClick={() => onScan(manualValue.trim())}>
+              {isHost ? 'Connect player' : 'Join room'}
             </button>
-          )}
-        </details>
-      </section>
-    </div>
+            {scannerOpen && <div id="pairing-reader" class="camera-view" />}
+            <button class="text-button scan-toggle" onClick={() => setScannerOpen(!scannerOpen)}>
+              {scannerOpen ? 'Close camera' : `Scan ${isHost ? 'player reply' : 'host invite'} QR instead`}
+            </button>
+          </section>
+        )}
+        {isHost && !waiting && (
+          <button class="button button-secondary room-button" onClick={onContinue}>
+            Go to room
+          </button>
+        )}
+    </section>
   );
 }
 

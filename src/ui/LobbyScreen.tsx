@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
-import type { ScreenTopology } from '../engine/types';
+import type { GameSettingDefinition, GameSettingValue } from '../engine/types';
+import type { GeneralLocalSettings } from '../engine/LocalSettingsStore';
 
 export interface LobbyPlayer {
   id: string;
@@ -11,14 +12,21 @@ interface LobbyScreenProps {
   players: LobbyPlayer[];
   localSeatIds: string[];
   protectedSeatIds: string[];
-  topology: ScreenTopology;
-  onTopologyChange: (topology: ScreenTopology) => void;
+  gameName: string;
+  hostSettingDefinitions: GameSettingDefinition[];
+  hostGameSettings: Record<string, GameSettingValue>;
+  localSettingDefinitions: GameSettingDefinition[];
+  localGameSettings: Record<string, GameSettingValue>;
+  generalSettings: GeneralLocalSettings;
+  onHostSettingChange: (key: string, value: GameSettingValue) => void;
+  onLocalSettingChange: (key: string, value: GameSettingValue) => void;
+  onGeneralSettingChange: (key: keyof GeneralLocalSettings, value: GameSettingValue) => void;
   onAddPlayer: () => void;
   onAddLocalSeat: () => void;
   onSetPin: (seatId: string, pin: string) => void;
   onRemovePin: (seatId: string) => void;
   onStart: () => void;
-  onBack: () => void;
+  onDiscardRoom: () => void;
   isHost: boolean;
   canAddSeats: boolean;
   canJoinGame: boolean;
@@ -29,37 +37,112 @@ export function LobbyScreen({
   players,
   localSeatIds,
   protectedSeatIds,
-  topology,
-  onTopologyChange,
+  gameName,
+  hostSettingDefinitions,
+  hostGameSettings,
+  localSettingDefinitions,
+  localGameSettings,
+  generalSettings,
+  onHostSettingChange,
+  onLocalSettingChange,
+  onGeneralSettingChange,
   onAddPlayer,
   onAddLocalSeat,
   onSetPin,
   onRemovePin,
   onStart,
-  onBack,
+  onDiscardRoom,
   isHost,
   canAddSeats,
   canJoinGame,
   error,
 }: LobbyScreenProps) {
+  const connectedCount = players.filter((player) => player.connected).length;
+  const canStart = connectedCount >= 2;
+
   return (
-    <main class="lobby-screen">
-      <button class="text-button back-button" onClick={onBack}>← Home</button>
-      <p class="eyebrow">THE PARTY IS FORMING</p>
-      <h1>Lobby</h1>
-      <p class="muted">Hotspot High-Card · 2–8 players</p>
+    <section class="lobby-screen">
+      <p class="eyebrow">{isHost ? 'YOUR ROOM' : 'YOU’RE IN'}</p>
+      <h1>Party room</h1>
+      <p class="muted">High Card · 2–8 players</p>
       {error && <p class="error-message" role="alert">{error}</p>}
+      <section class="lobby-status" aria-live="polite">
+        {isHost ? (
+          <>
+            <strong>{connectedCount} {connectedCount === 1 ? 'player' : 'players'} connected</strong>
+            <p>{canStart
+              ? 'You have enough players. Start whenever you’re ready.'
+              : 'Invite at least one friend. Their status will appear here when they join.'}</p>
+          </>
+        ) : (
+          <>
+            <strong>{canJoinGame ? 'The host started the game' : 'Connected to the host'}</strong>
+            <p>{canJoinGame ? 'Tap Join game when you’re ready.' : 'You’ll see everyone here. The host will start the game.'}</p>
+          </>
+        )}
+      </section>
       <div class="player-list">
+        <h2>Players <span>{connectedCount} joined</span></h2>
         {players.map((player) => (
           <div class="player-row" key={player.id}>
-            <span class="player-avatar">{player.name === 'You' ? '⭐' : '🙂'}</span>
+            <span class="player-avatar">{player.name === 'You' || player.name.endsWith('(you)') ? '⭐' : '🙂'}</span>
             <span>{player.name}</span>
-            <span class={`connection-state ${player.connected ? 'online' : ''}`}>{player.connected ? 'Ready' : 'Connecting'}</span>
+            <span class={`connection-state ${player.connected ? 'online' : ''}`}>{player.connected ? 'Joined' : 'Not connected'}</span>
           </div>
         ))}
       </div>
+      {isHost && <button class="button button-secondary add-player" onClick={onAddPlayer}>＋ Invite a player — show QR code</button>}
       {canAddSeats && <button class="button button-secondary add-player" onClick={onAddLocalSeat}>＋ Add another player on this device</button>}
-      {isHost && <button class="button button-secondary add-player" onClick={onAddPlayer}>＋ Pair / reconnect a device</button>}
+      {hostSettingDefinitions.length > 0 && (
+        <section class="lobby-settings">
+          <h2>{gameName} settings <span>{isHost ? 'Host controls' : 'Set by host'}</span></h2>
+          {hostSettingDefinitions.map((definition) => (
+            <GameSettingControl
+              key={definition.key}
+              definition={definition}
+              value={hostGameSettings[definition.key] ?? definition.defaultValue}
+              disabled={!isHost || canJoinGame}
+              onChange={(value) => onHostSettingChange(definition.key, value)}
+            />
+          ))}
+        </section>
+      )}
+      {isHost
+        ? (
+          <>
+            <button class="button button-primary start-button" onClick={onStart} disabled={!canStart}>
+              {canJoinGame ? 'Resume game' : 'Start game'}
+            </button>
+            {!canStart && <p class="start-hint">You can start once at least 2 players are connected.</p>}
+          </>
+        )
+        : canJoinGame
+          ? <button class="button button-primary start-button" onClick={onStart}>Join game</button>
+          : <p class="muted start-waiting">Waiting for the host to start…</p>}
+      <section class="lobby-settings">
+        <h2>Device settings <span>Only this device</span></h2>
+        {generalSettingDefinitions.map(({ key, definition }) => (
+          <GameSettingControl
+            key={key}
+            definition={definition}
+            value={generalSettings[key]}
+            onChange={(value) => onGeneralSettingChange(key, value)}
+          />
+        ))}
+        {localSettingDefinitions.length > 0 && (
+          <>
+            <h3>{gameName} on this device</h3>
+            {localSettingDefinitions.map((definition) => (
+              <GameSettingControl
+                key={definition.key}
+                definition={definition}
+                value={localGameSettings[definition.key] ?? definition.defaultValue}
+                onChange={(value) => onLocalSettingChange(definition.key, value)}
+              />
+            ))}
+          </>
+        )}
+      </section>
       <section class="seat-security">
         <h2>This device’s player tabs</h2>
         <p class="muted">Optional PINs keep each player’s private cards hidden when you pass this device around.</p>
@@ -73,27 +156,118 @@ export function LobbyScreen({
           />
         ))}
       </section>
-      <div class="topology-section">
-        <h2>How should screens work?</h2>
-        <button
-          class={`topology-option ${topology === 'symmetric' ? 'active' : ''}`}
-          onClick={() => onTopologyChange('symmetric')}
-        >
-          <span>📱</span><span><strong>Player screens</strong><small>Everyone sees their own private view</small></span>
+      {isHost && (
+        <button class="text-button discard-room-button" onClick={onDiscardRoom}>
+          End room and discard saved game
         </button>
-        <button
-          class={`topology-option ${topology === 'shared-board' ? 'active' : ''}`}
-          onClick={() => onTopologyChange('shared-board')}
+      )}
+    </section>
+  );
+}
+
+const generalSettingDefinitions: Array<{ key: keyof GeneralLocalSettings; definition: GameSettingDefinition }> = [
+  {
+    key: 'topology',
+    definition: {
+      key: 'topology',
+      label: 'Screen layout',
+      description: 'Choose what this device shows during play.',
+      type: 'select',
+      defaultValue: 'symmetric',
+      options: [
+        { label: 'Player screens', value: 'symmetric' },
+        { label: 'Shared board', value: 'shared-board' },
+      ],
+    },
+  },
+  {
+    key: 'reduceMotion',
+    definition: {
+      key: 'reduceMotion',
+      label: 'Reduce motion',
+      description: 'Use simpler transitions on this device.',
+      type: 'toggle',
+      defaultValue: false,
+    },
+  },
+  {
+    key: 'soundHaptics',
+    definition: {
+      key: 'soundHaptics',
+      label: 'Sound and vibration',
+      description: 'Play a short cue when a round or match ends.',
+      type: 'toggle',
+      defaultValue: false,
+    },
+  },
+  {
+    key: 'theme',
+    definition: {
+      key: 'theme',
+      label: 'Theme',
+      type: 'select',
+      defaultValue: 'system',
+      options: [
+        { label: 'Use device setting', value: 'system' },
+        { label: 'Light', value: 'light' },
+        { label: 'Dark', value: 'dark' },
+      ],
+    },
+  },
+];
+
+function GameSettingControl({
+  definition,
+  value,
+  disabled = false,
+  onChange,
+}: {
+  definition: GameSettingDefinition;
+  value: GameSettingValue;
+  disabled?: boolean;
+  onChange: (value: GameSettingValue) => void;
+}) {
+  return (
+    <label class="setting-row">
+      <span class="setting-copy">
+        <strong>{definition.label}</strong>
+        {definition.description && <small>{definition.description}</small>}
+      </span>
+      {definition.type === 'toggle' ? (
+        <input
+          type="checkbox"
+          checked={value === true}
+          disabled={disabled}
+          onChange={(event) => onChange((event.currentTarget as HTMLInputElement).checked)}
+        />
+      ) : definition.type === 'select' ? (
+        <select
+          value={String(value)}
+          disabled={disabled}
+          onChange={(event) => {
+            const selected = definition.options.find((option) => String(option.value) === event.currentTarget.value);
+            if (selected) onChange(selected.value);
+          }}
         >
-          <span>📺</span><span><strong>Shared TV board</strong><small>One screen shows the whole table</small></span>
-        </button>
-      </div>
-      {isHost
-        ? <button class="button button-primary start-button" onClick={onStart} disabled={players.filter((player) => player.connected).length < 2}>{canJoinGame ? 'Resume game' : 'Start playing'}</button>
-        : canJoinGame
-          ? <button class="button button-primary start-button" onClick={onStart}>Join game</button>
-          : <p class="muted start-waiting">Waiting for the host to start…</p>}
-    </main>
+          {definition.options.map((option) => (
+            <option value={String(option.value)} key={String(option.value)}>{option.label}</option>
+          ))}
+        </select>
+      ) : (
+        <input
+          type="number"
+          min={definition.min}
+          max={definition.max}
+          step={definition.step ?? 1}
+          value={String(value)}
+          disabled={disabled}
+          onInput={(event) => {
+            const next = Number((event.currentTarget as HTMLInputElement).value);
+            if (Number.isFinite(next)) onChange(next);
+          }}
+        />
+      )}
+    </label>
   );
 }
 

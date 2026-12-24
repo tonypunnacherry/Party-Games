@@ -1,5 +1,7 @@
 import { INVALID_MOVE } from './types';
 import type { EngineContext, EngineState, GameDefinition, GameMove } from './types';
+import type { GameSettingValue } from './types';
+import { resolveGameSettings } from './settings';
 
 export class GameEngine<G> {
   readonly game: GameDefinition<G>;
@@ -10,6 +12,7 @@ export class GameEngine<G> {
     numPlayers: number,
     initialState?: EngineState<G>,
     random: () => number = Math.random,
+    settings: Readonly<Record<string, GameSettingValue>> = {},
   ) {
     const minPlayers = game.minPlayers ?? 1;
     const maxPlayers = game.maxPlayers ?? 8;
@@ -43,7 +46,8 @@ export class GameEngine<G> {
       turn: 1,
       phase,
     };
-    let G = game.setup({ numPlayers, playOrder, random });
+    const resolvedSettings = resolveGameSettings(game.settings?.host, settings);
+    let G = game.setup({ numPlayers, playOrder, random, settings: resolvedSettings });
     const onBegin = game.phases?.[phase]?.onBegin;
     if (onBegin) G = onBegin({ G, ctx }) ?? G;
     this.state = { G, ctx, revision: 0 };

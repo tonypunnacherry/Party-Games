@@ -4,6 +4,12 @@ An offline-first, static Preact PWA for nearby multiplayer party games. Pair pho
 
 The reusable, client-authoritative state engine is in `src/engine/GameEngine.ts`; game definitions provide setup, moves, phases, turn order, end conditions, and per-player views. A device starts with one seat and can add more in the lobby; seats on that device appear as switchable game tabs. Optional salted-hash PIN gates reduce accidental peeking during pass-and-play. Since game state runs entirely on user devices, PINs are a casual privacy barrier, not protection against someone inspecting or modifying that device.
 
+## Game and device settings
+
+Game definitions can declare `settings.host` and `settings.local` in `src/engine/types.ts`. Host settings are editable in the lobby, shared with the room, and passed to `setup` as `settings`; local game settings and general device preferences are stored only on that device. Setting definitions support toggles, selects, and bounded numeric values. High Card uses a host setting for match length and a local setting for card contrast.
+
+The app restores the last room step and saved host game after a page refresh. A refresh ends WebRTC connections, so the host generates a fresh invite and other devices must rejoin. A host can resume a compatible saved game or discard it and start a fresh room.
+
 ## Run locally
 
 ```sh
@@ -16,3 +22,12 @@ npm run build
 For hotspot play, each phone needs to load/install the app while online at least once (or receive the built static files through an available local web server), then connect to the same Wi-Fi hotspot. The default **Offline hotspot** pairing mode uses no ICE servers; **Internet STUN** is an optional mode for networks with internet access.
 
 The production build in `dist/` is static and can be published to GitHub Pages. The installed PWA precaches its app assets for subsequent offline launches. Camera access requires browser permission; manual copy/paste signaling is available from the pairing screen if scanning is unavailable.
+
+## Deploy to GitHub Pages
+
+1. Push the repository to the `main` branch on GitHub.
+2. Open **Settings > Pages** in the repository.
+3. Under **Build and deployment**, select **GitHub Actions** as the source.
+4. Push a commit or run the **Deploy to GitHub Pages** workflow manually.
+
+The workflow in `.github/workflows/deploy-pages.yml` installs dependencies, builds the PWA, and publishes `dist/`. The app uses relative asset paths, so it works from both a project Pages URL and a custom domain.

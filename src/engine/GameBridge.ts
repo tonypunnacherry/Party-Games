@@ -1,5 +1,6 @@
 import { GameEngine } from './GameEngine';
 import type { EngineState, GameDefinition } from './types';
+import type { GameSettingValue } from './types';
 import type { IMeshTransport } from '../network/types';
 
 type PlayerViewState = Omit<EngineState<unknown>, 'G'> & { G: unknown };
@@ -29,6 +30,7 @@ export interface GameBridgeOptions<G> {
   hostPeerId?: string;
   playOrder?: string[];
   initialState?: EngineState<G>;
+  settings?: Readonly<Record<string, GameSettingValue>>;
 }
 
 export class GameBridge<G> {
@@ -54,7 +56,7 @@ export class GameBridge<G> {
       ? { ...options.game, playOrder: () => options.playOrder ?? [] }
       : options.game;
     if (this.isHost) {
-      this.engine = new GameEngine(game, options.numPlayers, options.initialState);
+      this.engine = new GameEngine(game, options.numPlayers, options.initialState, Math.random, options.settings);
       this.updateLocalView();
     }
     this.unsubscribeMessage = this.transport?.onMessage((peerId, message) => this.receive(peerId, message));
@@ -106,14 +108,7 @@ export class GameBridge<G> {
 
   move(move: string, ...args: unknown[]): void {
     if (this.isHost) {
-      if (!this.engine) throw new Error('Host game engine is unavailable.');
-      try {
-        this.engine.dispatch(this.playerID, move, args);
-        this.updateLocalView();
-        this.publishState();
-      } catch (cause) {
-        this.reportError(asError(cause));
-      }
+      this.applyHostMove(this.playerID, move, args);
       return;
     }
     if (!this.transport) throw new Error('No game transport is connected.');
@@ -127,6 +122,14 @@ export class GameBridge<G> {
     } catch (cause) {
       this.reportError(asError(cause));
     }
+  }
+
+  hostMove(playerID: string, move: string, ...args: unknown[]): void {
+    if (!this.isHost) {
+      this.reportError(new Error('Only the host can advance the game automatically.'));
+      return;
+    }
+    this.applyHostMove(playerID, move, args);
   }
 
   subscribe(listener: (state: PlayerViewState) => void): () => void {
@@ -179,6 +182,20 @@ export class GameBridge<G> {
   private updateLocalView(): void {
     this.state = this.engine?.getPlayerView(this.playerID) ?? null;
     this.notifySubscribers();
+  }
+
+  private applyHostMove(playerID: string, move: string, args: unknown[]): void {
+    if (!this.engine) {
+      this.reportError(new Error('Host game engine is unavailable.'));
+      return;
+    }
+    try {
+      this.engine.dispatch(playerID, move, args);
+      this.updateLocalView();
+      this.publishState();
+    } catch (cause) {
+      this.reportError(asError(cause));
+    }
   }
 
   private publishState(peerId?: string): void {

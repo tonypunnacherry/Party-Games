@@ -1,4 +1,37 @@
 export type ScreenTopology = 'symmetric' | 'shared-board';
+export type GameSettingValue = string | number | boolean;
+
+export type GameSettingDefinition =
+  | {
+    key: string;
+    label: string;
+    description?: string;
+    type: 'toggle';
+    defaultValue: boolean;
+  }
+  | {
+    key: string;
+    label: string;
+    description?: string;
+    type: 'select';
+    defaultValue: string | number;
+    options: Array<{ label: string; value: string | number }>;
+  }
+  | {
+    key: string;
+    label: string;
+    description?: string;
+    type: 'number';
+    defaultValue: number;
+    min: number;
+    max: number;
+    step?: number;
+  };
+
+export interface GameSettingsDefinition {
+  host?: GameSettingDefinition[];
+  local?: GameSettingDefinition[];
+}
 
 export interface GameConfig<G extends object = object> {
   id: string;
@@ -49,7 +82,13 @@ export interface GameDefinition<G> {
   name: string;
   minPlayers?: number;
   maxPlayers?: number;
-  setup: (context: { numPlayers: number; playOrder: string[]; random: () => number }) => G;
+  settings?: GameSettingsDefinition;
+  setup: (context: {
+    numPlayers: number;
+    playOrder: string[];
+    random: () => number;
+    settings: Readonly<Record<string, GameSettingValue>>;
+  }) => G;
   moves: Record<string, GameMove<G>>;
   startingPhase?: string;
   phases?: Record<string, GamePhase<G>>;
