@@ -138,7 +138,13 @@ export class PeerMesh implements IMeshTransport {
     const peerId = payload.peerId;
     const peer = this.addPeer(peerId, false);
     const answerPromise = this.waitForSignal(peer, 'answer', peerId);
-    peer.signal(payload.signal);
+    this.startConnectionTimeout(peer, peerId);
+    try {
+      peer.signal(payload.signal);
+    } catch (cause) {
+      this.clearConnectionTimeout(peerId);
+      throw cause;
+    }
     return answerPromise;
   }
 
@@ -286,7 +292,7 @@ export class PeerMesh implements IMeshTransport {
       });
       const cancel = (error: Error) => finish(() => reject(error));
       timeout = setTimeout(() => {
-        const error = new Error('WebRTC could not gather connection details in time. Check the network and retry.');
+        const error = new Error('WebRTC could not gather connection details in time. The network may block STUN or UDP; check the network and retry.');
         cancel(error);
         this.peers.delete(peerId);
         peer.destroy();

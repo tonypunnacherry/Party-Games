@@ -5,12 +5,14 @@ import { LobbyScreen } from './LobbyScreen';
 afterEach(cleanup);
 
 describe('LobbyScreen player controls', () => {
-  it('places each local seat PIN control beside its display name', () => {
+  it('shows seat PIN controls, lost-connection warnings, and the change-game action', () => {
+    const onChangeGame = vi.fn();
     render(
       <LobbyScreen
         players={[
           { id: '0', name: 'Mina', connected: true },
           { id: '1', name: 'Sam', connected: true, connectionInfo: { kind: 'same-wifi' } },
+          { id: '2', name: 'Alex', connected: false, connectionLost: true },
         ]}
         localSeatIds={['0']}
         protectedSeatIds={[]}
@@ -34,15 +36,20 @@ describe('LobbyScreen player controls', () => {
         onRemovePin={vi.fn()}
         onPlayerNameChange={vi.fn()}
         onStart={vi.fn()}
+        onChangeGame={onChangeGame}
         onDiscardRoom={vi.fn()}
         isHost
-        canAddSeats
-        canJoinGame={false}
+        canAddSeats={false}
+        canJoinGame
       />,
     );
 
     expect((screen.getByLabelText('Name for Mina') as HTMLInputElement).value).toBe('Mina');
     expect(screen.getByText('Likely online · same Wi-Fi')).toBeTruthy();
+    expect(screen.getByText('Connection lost')).toBeTruthy();
+    expect(screen.getByText(/Seat reserved.*rejoin from the same device/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Abandon match and choose another game' }));
+    expect(onChangeGame).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole('button', { name: 'Set PIN for Mina' }));
     expect(screen.getByLabelText('Set PIN for Mina')).toBeTruthy();
   });

@@ -5,6 +5,16 @@ import type { UnoCard, UnoPlayerViewState, UnoProps } from './game';
 
 export interface UnoViewProps extends UnoProps {}
 
+const UNO_SEAT_POSITIONS: Record<number, Array<{ x: number; y: number }>> = {
+  2: [{ x: 50, y: 86 }, { x: 50, y: 14 }],
+  3: [{ x: 50, y: 86 }, { x: 18, y: 22 }, { x: 82, y: 22 }],
+  4: [{ x: 50, y: 86 }, { x: 12, y: 50 }, { x: 50, y: 14 }, { x: 88, y: 50 }],
+  5: [{ x: 50, y: 86 }, { x: 14, y: 72 }, { x: 14, y: 28 }, { x: 86, y: 28 }, { x: 86, y: 72 }],
+  6: [{ x: 50, y: 86 }, { x: 14, y: 72 }, { x: 14, y: 28 }, { x: 50, y: 14 }, { x: 86, y: 28 }, { x: 86, y: 72 }],
+  7: [{ x: 50, y: 86 }, { x: 14, y: 72 }, { x: 10, y: 50 }, { x: 14, y: 28 }, { x: 86, y: 28 }, { x: 90, y: 50 }, { x: 86, y: 72 }],
+  8: [{ x: 50, y: 86 }, { x: 14, y: 72 }, { x: 10, y: 50 }, { x: 14, y: 28 }, { x: 50, y: 14 }, { x: 86, y: 28 }, { x: 90, y: 50 }, { x: 86, y: 72 }],
+};
+
 export function UnoView({ G, ctx, playerID, playerNames, topology, onMove }: UnoViewProps) {
   const [wildCardID, setWildCardID] = useState<string | null>(null);
   const ownHand = G.hands[playerID];
@@ -22,6 +32,7 @@ export function UnoView({ G, ctx, playerID, playerNames, topology, onMove }: Uno
       (card.kind === G.topCard.kind && card.kind !== 'number') ||
       (card.kind === 'number' && G.topCard.kind === 'number' && card.value === G.topCard.value);
   };
+  const mySeatIndex = ctx.playOrder.indexOf(playerID);
 
   return (
     <section class="game-board">
@@ -46,7 +57,7 @@ export function UnoView({ G, ctx, playerID, playerNames, topology, onMove }: Uno
       {G.matchWinners.length ? (
         <div class="match-result game-table uno-result">
           <h2>{G.matchWinners.length === 1
-            ? `${G.matchWinners[0] === playerID ? 'You win' : `Player ${Number(G.matchWinners[0]) + 1} wins`}!`
+            ? `${G.matchWinners[0] === playerID ? 'You win' : `${playerDisplayName(playerNames, G.matchWinners[0])} wins`}!`
             : 'It’s a tie!'}</h2>
           <p>Final score reached {G.targetScore} points.</p>
         </div>
@@ -56,25 +67,62 @@ export function UnoView({ G, ctx, playerID, playerNames, topology, onMove }: Uno
           {G.roundWinner === playerID && (
             <button class="button button-primary" onClick={() => onMove('nextRound')}>Next round</button>
           )}
+          {G.roundWinner !== playerID && (
+            <p class="turn-message">Waiting for {playerDisplayName(playerNames, G.roundWinner ?? '0')} to start the next round.</p>
+          )}
         </div>
       ) : (
         <>
-          <div class="uno-hand-counts" aria-label="Hand counts">
-            {Object.entries(G.hands).map(([id, cards]) => (
-              <span key={id}>{id === playerID ? 'You' : `Player ${Number(id) + 1}`}: {typeof cards === 'number' ? cards : cards.length}</span>
-            ))}
-          </div>
-
           <CardGameLayout className="uno-game-layout">
             <CardTableSurface label="Four-Color Shed card table" className="uno-table">
+              <div class="uno-seats" aria-label="Players around the table">
+                {ctx.playOrder.map((id, index) => {
+                  const seatOffset = (index - mySeatIndex + ctx.playOrder.length) % ctx.playOrder.length;
+                  const offset = G.direction === 1 || seatOffset === 0
+                    ? seatOffset
+                    : ctx.playOrder.length - seatOffset;
+                  const position = UNO_SEAT_POSITIONS[ctx.playOrder.length][offset];
+                  const angle = Math.atan2(position.y - 50, position.x - 50);
+                  const style = {
+                    left: `${position.x}%`,
+                    top: `${position.y}%`,
+                  };
+                  const handStyle = {
+                    left: `calc(50% + ${Math.cos(angle) * 24}px)`,
+                    top: `calc(50% + ${Math.sin(angle) * 24}px)`,
+                  };
+                  const count = G.hands[id];
+                  const cardCount = typeof count === 'number' ? count : count?.length ?? 0;
+                  return (
+                    <div
+                      class={`uno-seat ${id === playerID ? 'is-you' : ''} ${id === ctx.currentPlayer ? 'is-active' : ''}`}
+                      key={id}
+                      style={style}
+                      aria-label={`${id === playerID ? 'You' : playerDisplayName(playerNames, id)}, ${cardCount} cards${id === ctx.currentPlayer ? ', current turn' : ''}`}
+                    >
+                      <strong>{id === playerID ? 'You' : playerDisplayName(playerNames, id)}</strong>
+                      <small>{cardCount} cards</small>
+                      {id !== playerID && cardCount > 0 && (
+                        <span class="uno-seat-cardbacks" style={handStyle} aria-hidden="true">
+                          <i /><i /><i />
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
               <div class="uno-active-color">
                 <span>Active color</span>
                 <strong class={`uno-color-swatch uno-card-${G.activeColor}`}>{G.activeColor}</strong>
               </div>
+              <div class="uno-direction" aria-label={`Play direction: ${G.direction === 1 ? 'clockwise' : 'counterclockwise'}`}>
+                <span aria-hidden="true">{G.direction === 1 ? '↻' : '↺'}</span>
+                {G.direction === 1 ? 'Clockwise' : 'Counterclockwise'}
+              </div>
               <CardPile
                 label="Draw pile"
                 count={G.drawPileCount}
-                position={{ x: 25, y: 48 }}
+                position={{ x: 36, y: 48 }}
                 cardBack={<span class="uno-pile-back" aria-hidden="true">✦</span>}
                 onClick={() => onMove('drawCard')}
                 disabled={!isMyTurn || ctx.gameover !== undefined || G.roundOver || G.pendingDrawnCardId !== null}
@@ -84,7 +132,7 @@ export function UnoView({ G, ctx, playerID, playerNames, topology, onMove }: Uno
                 label="Discard pile"
                 count={G.discardPileCount}
                 animationKey={G.topCard?.id ?? 'empty'}
-                position={{ x: 75, y: 48 }}
+                position={{ x: 64, y: 48 }}
                 topCard={G.topCard
                   ? <UnoCardFace card={G.topCard} className="uno-discard" />
                   : undefined}

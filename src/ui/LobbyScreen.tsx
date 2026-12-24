@@ -7,6 +7,7 @@ export interface LobbyPlayer {
   id: string;
   name: string;
   connected: boolean;
+  connectionLost?: boolean;
   connectionInfo?: ConnectionInfo;
 }
 
@@ -34,6 +35,7 @@ interface LobbyScreenProps {
   onRemovePin: (seatId: string) => void;
   onPlayerNameChange: (seatId: string, name: string) => void;
   onStart: () => void;
+  onChangeGame: () => void;
   onDiscardRoom: () => void;
   isHost: boolean;
   canAddSeats: boolean;
@@ -65,6 +67,7 @@ export function LobbyScreen({
   onRemovePin,
   onPlayerNameChange,
   onStart,
+  onChangeGame,
   onDiscardRoom,
   isHost,
   canAddSeats,
@@ -114,8 +117,15 @@ export function LobbyScreen({
                   {(isHost || localSeat) && !player.id.startsWith('pending-')
                     ? <PlayerNameField player={player} onSave={onPlayerNameChange} />
                     : <span class="player-name">{player.name}</span>}
-                  <span class={`connection-state ${player.connected ? 'online' : ''}`}>{player.connected ? 'Joined' : 'Not connected'}</span>
+                  <span class={`connection-state ${player.connected ? 'online' : ''} ${player.connectionLost ? 'lost' : ''}`}>
+                    {player.connected ? 'Joined' : player.connectionLost ? 'Connection lost' : 'Not connected'}
+                  </span>
                 </div>
+                {player.connectionLost && (
+                  <small class="connection-warning" role="status">
+                    Seat reserved. Rejoin from the same device and scan the host’s current invite code.
+                  </small>
+                )}
                 {player.connected && player.connectionInfo && (
                   <small
                     class="connection-route"
@@ -159,6 +169,11 @@ export function LobbyScreen({
             <button class="button button-primary start-button" onClick={onStart} disabled={!canStart}>
               {canJoinGame ? 'Resume game' : 'Start game'}
             </button>
+            {canJoinGame && (
+              <button class="button button-secondary change-game-button" onClick={onChangeGame}>
+                Abandon match and choose another game
+              </button>
+            )}
             {!canStart && <p class="start-hint">This game needs {minPlayers}–{maxPlayers} connected players to start.</p>}
           </>
         )

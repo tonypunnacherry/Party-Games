@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { GameBridge } from '../engine/GameBridge';
-import type { GameSettingValue } from '../engine/types';
+import type { EngineContext, GameSettingValue } from '../engine/types';
 import type { EngineState, GameDefinition } from '../engine/types';
 import type { IMeshTransport } from '../network/types';
 
@@ -48,6 +48,7 @@ export interface GameRuntime {
   minPlayers: number;
   maxPlayers: number;
   settings: NonNullable<GameDefinition<object>['settings']>;
+  requiresSeatHandoff: (ctx: EngineContext) => boolean;
   createBridge(options: RuntimeBridgeOptions): RuntimeBridge;
   isCompatibleState(value: unknown): value is EngineState<unknown>;
   renderView(props: GameViewProps): ComponentChildren;
@@ -57,6 +58,7 @@ export function defineGameRuntime<G extends object>(
   definition: GameDefinition<G>,
   isCompatibleState: (value: unknown) => value is EngineState<G>,
   renderView: (props: GameViewProps) => ComponentChildren,
+  requiresSeatHandoff: (ctx: EngineContext) => boolean = () => true,
 ): GameRuntime {
   return {
     id: definition.id,
@@ -64,6 +66,7 @@ export function defineGameRuntime<G extends object>(
     minPlayers: definition.minPlayers ?? 1,
     maxPlayers: definition.maxPlayers ?? 8,
     settings: definition.settings ?? {},
+    requiresSeatHandoff,
     isCompatibleState: (value): value is EngineState<unknown> => isCompatibleState(value),
     renderView,
     createBridge(options) {

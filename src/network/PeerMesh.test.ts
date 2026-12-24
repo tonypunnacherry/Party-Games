@@ -71,6 +71,7 @@ describe('PeerMesh', () => {
     expect(factory).toHaveBeenCalledWith(expect.objectContaining({
       initiator: true,
       trickle: false,
+      iceCompleteTimeout: 6000,
       config: { iceServers: [] },
     }));
     const signal = { type: 'offer', sdp: 'mock-sdp' } as SignalData;
@@ -165,6 +166,37 @@ describe('PeerMesh', () => {
         error: 'No peer-to-peer connection was established within 1 seconds.',
       });
       expect(created[0].destroy).toHaveBeenCalledOnce();
+      mesh.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('reports a clear error if the joining device never establishes a connection', async () => {
+    vi.useFakeTimers();
+    try {
+      const { created, factory } = makeFactory();
+      const mesh = new PeerMesh({
+        role: 'peer',
+        connectionTimeoutMs: 1000,
+        createPeer: factory,
+      });
+      const statuses: Array<{ connected: boolean; error?: string }> = [];
+      mesh.onPeerStatus(({ connected, error }) => statuses.push({ connected, error }));
+      const answerPromise = mesh.acceptOffer({
+        version: 1,
+        kind: 'offer',
+        peerId: 'host',
+        signal: { type: 'offer', sdp: 'offer' },
+      });
+      created[0].emit('signal', { type: 'answer', sdp: 'answer' });
+      await answerPromise;
+      await vi.advanceTimersByTimeAsync(1000);
+
+      expect(statuses).toContainEqual({
+        connected: false,
+        error: 'No peer-to-peer connection was established within 1 seconds.',
+      });
       mesh.close();
     } finally {
       vi.useRealTimers();

@@ -15,14 +15,16 @@ export interface ImposterState {
   clueMode: ImposterClueMode;
   trackClues: boolean;
   votingEnabled: boolean;
+  imposterHintsEnabled: boolean;
   category: string;
   secretWord: string;
+  hint: string;
   randomSeed: number;
   roles: Record<string, ImposterRole>;
   imposters: string[];
   acknowledged: Record<string, boolean>;
-  clues: Record<string, string>;
-  clueHistory: Array<Record<string, string>>;
+  clues: Record<string, string[]>;
+  clueHistory: Array<Record<string, string[]>>;
   votes: Record<string, string>;
   identifiedPlayer: string | null;
   identifiedImposter: boolean;
@@ -44,13 +46,15 @@ export interface ImposterPlayerView {
   clueMode: ImposterClueMode;
   trackClues: boolean;
   votingEnabled: boolean;
+  imposterHintsEnabled: boolean;
   category: string;
   ownRole: ImposterRole;
   ownSecretWord: string | null;
+  imposterHint: string | null;
   revealedSecretWord: string | null;
   acknowledged: Record<string, boolean>;
-  clues: Record<string, string>;
-  clueHistory: Array<Record<string, string>>;
+  clues: Record<string, string[]>;
+  clueHistory: Array<Record<string, string[]>>;
   votes: Record<string, string>;
   identifiedPlayer: string | null;
   tieVote: boolean;
@@ -76,6 +80,7 @@ function makeGame(
   clueMode: ImposterClueMode,
   trackClues: boolean,
   votingEnabled: boolean,
+  imposterHintsEnabled: boolean,
   scores: Record<string, number>,
   random: () => number,
   randomSeed: number,
@@ -94,8 +99,10 @@ function makeGame(
     clueMode,
     trackClues,
     votingEnabled,
+    imposterHintsEnabled,
     category: word.category,
     secretWord: word.word,
+    hint: word.hint,
     randomSeed,
     roles,
     imposters,
@@ -141,6 +148,7 @@ function nextGame(G: ImposterState, playOrder: readonly string[]): ImposterState
       G.clueMode,
       G.trackClues,
       G.votingEnabled,
+      G.imposterHintsEnabled === true,
       G.scores,
       seededRandom(randomSeed),
       randomSeed,
@@ -149,17 +157,26 @@ function nextGame(G: ImposterState, playOrder: readonly string[]): ImposterState
   };
 }
 
-function addTypedCluesToHistory(G: ImposterState): Array<Record<string, string>> {
+function addTypedCluesToHistory(G: ImposterState): Array<Record<string, string[]>> {
   return Object.keys(G.clues).length > 0
-    ? [...G.clueHistory, G.clues]
+    ? [...G.clueHistory, normalizeClues(G.clues)]
     : G.clueHistory;
 }
 
 function submitClue(G: ImposterState, playerID: string, clueArg: unknown): ImposterState | typeof INVALID_MOVE {
   if (typeof clueArg !== 'string') return INVALID_MOVE;
   const clue = clueArg.trim();
-  if (!clue || clue.length > 32 || G.clues[playerID] !== undefined) return INVALID_MOVE;
-  return { ...G, clues: { ...G.clues, [playerID]: clue } };
+  if (!clue || clue.length > 32) return INVALID_MOVE;
+  const priorClues = G.clues[playerID];
+  const clues = Array.isArray(priorClues) ? priorClues : priorClues ? [priorClues] : [];
+  return { ...G, clues: { ...G.clues, [playerID]: [...clues, clue] } };
+}
+
+function normalizeClues(clues: Record<string, string | string[]>): Record<string, string[]> {
+  return Object.fromEntries(Object.entries(clues).map(([id, value]) => [
+    id,
+    Array.isArray(value) ? [...value] : [value],
+  ]));
 }
 
 export const imposterGame: GameDefinition<ImposterState> = {
@@ -178,10 +195,18 @@ export const imposterGame: GameDefinition<ImposterState> = {
         defaultValue: 1,
         options: [1, 2].map((value) => ({ label: String(value), value })),
       },
+      {
+        key: 'imposterHints',
+        label: 'Give imposters a hint',
+        description: 'Give imposters one related word from the same category.',
+        type: 'toggle',
+        defaultValue: false,
+      },
     ],
   },
   setup: ({ numPlayers, playOrder, random, settings }) => {
     const imposterCount = settingNumber(settings, 'imposters', 1);
+    const imposterHintsEnabled = settings.imposterHints === true;
     if (!Number.isInteger(imposterCount) || imposterCount < 1 || imposterCount >= numPlayers) {
       throw new RangeError('Imposter count must leave at least one crew player.');
     }
@@ -194,6 +219,7 @@ export const imposterGame: GameDefinition<ImposterState> = {
       'spoken',
       false,
       true,
+      imposterHintsEnabled,
       scores,
       random,
       randomSeed,
@@ -203,10 +229,11 @@ export const imposterGame: GameDefinition<ImposterState> = {
   nextPlayer: (currentPlayer, playOrder) =>
     playOrder[(playOrder.indexOf(currentPlayer) + 1) % playOrder.length],
   firstPlayer: (playOrder) => playOrder[0],
-  allowMoveOutOfTurn: ({ G, ctx, playerID, moveName }) =>
+  allowMoveOutOfTurn: ({ ctx, playerID, moveName }) =>
     ctx.phase === 'clue' &&
-    ((moveName === 'submitClue' && G.clues[playerID] === undefined) ||
-      (['revealImposter', 'startVote', 'nextGame'].includes(moveName) && playerID === ctx.playOrder[0])),
+    (moveName === 'submitClue' ||
+      (['finishClueRound', 'revealImposter', 'startVote', 'nextGame'].includes(moveName) &&
+        playerID === ctx.playOrder[0])),
   phases: {
     reveal: {
       onBegin: ({ G }) => ({ ...G, transition: null }),
@@ -226,7 +253,14 @@ export const imposterGame: GameDefinition<ImposterState> = {
           ? { ...G, revealedEarly: true, transition: 'result' }
           : INVALID_MOVE,
         startVote: ({ G, ctx, playerID }) => playerID === ctx.playOrder[0]
-          ? { ...G, transition: 'vote' }
+          ? { ...G, clueHistory: addTypedCluesToHistory(G), transition: 'vote' }
+          : INVALID_MOVE,
+        finishClueRound: ({ G, ctx, playerID }) => playerID === ctx.playOrder[0]
+          ? {
+            ...G,
+            clueHistory: addTypedCluesToHistory(G),
+            transition: 'clueEnd',
+          }
           : INVALID_MOVE,
         nextGame: ({ G, ctx, playerID }) => playerID === ctx.playOrder[0]
           ? nextGame(G, ctx.playOrder)
@@ -236,21 +270,20 @@ export const imposterGame: GameDefinition<ImposterState> = {
     },
     clueEnd: {
       moves: {
-        nextClueRound: ({ G }) => ({
-          ...G,
-          clueRound: G.clueRound + 1,
-          clues: {},
-          clueHistory: addTypedCluesToHistory(G),
-          transition: 'clue',
-        }),
-        startVote: ({ G }) => G.votingEnabled
+        nextClueRound: ({ G, ctx, playerID }) => playerID === ctx.playOrder[0]
           ? {
             ...G,
-            clueHistory: addTypedCluesToHistory(G),
-            transition: 'vote',
+            clueRound: G.clueRound + 1,
+            clues: {},
+            transition: 'clue',
           }
           : INVALID_MOVE,
-        nextGame: ({ G, ctx }) => nextGame(G, ctx.playOrder),
+        startVote: ({ G, ctx, playerID }) => playerID === ctx.playOrder[0] && G.votingEnabled
+          ? { ...G, transition: 'vote' }
+          : INVALID_MOVE,
+        nextGame: ({ G, ctx, playerID }) => playerID === ctx.playOrder[0]
+          ? nextGame(G, ctx.playOrder)
+          : INVALID_MOVE,
       },
       endIf: ({ G }) => G.transition ? { next: G.transition } : undefined,
       onBegin: ({ G }) => ({ ...G, transition: null }),
@@ -357,13 +390,17 @@ export const imposterGame: GameDefinition<ImposterState> = {
       clueMode: G.clueMode,
       trackClues: G.trackClues,
       votingEnabled: G.votingEnabled,
+      imposterHintsEnabled: G.imposterHintsEnabled === true,
       category: G.category,
       ownRole,
       ownSecretWord: ownRole === 'crew' ? G.secretWord : null,
+      imposterHint: ownRole === 'imposter' && G.imposterHintsEnabled === true
+        ? G.hint ?? null
+        : null,
       revealedSecretWord: ctx.phase === 'result' ? G.secretWord : null,
       acknowledged: G.acknowledged,
-      clues: G.clues,
-      clueHistory: G.clueHistory,
+      clues: normalizeClues(G.clues),
+      clueHistory: G.clueHistory.map(normalizeClues),
       votes: G.identifiedPlayer !== null || G.tieVote ? G.votes : {},
       identifiedPlayer: G.identifiedPlayer,
       tieVote: G.tieVote,

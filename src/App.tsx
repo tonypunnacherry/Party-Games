@@ -27,7 +27,10 @@ import { playerDisplayName } from './ui/playerNames';
 type Screen = 'home' | 'pairing' | 'lobby' | 'game';
 type PairingStep = 'offer' | 'answer' | 'waiting';
 const MAX_PLAYER_SEATS = 10;
-const AUTO_ICE_SERVERS: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }];
+const AUTO_ICE_SERVERS: RTCIceServer[] = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun.cloudflare.com:3478' },
+];
 
 interface SavedHostData {
   gameId?: string;
@@ -48,6 +51,7 @@ interface LobbyRosterMessage {
   gameId: string;
   playerIDs: string[];
   connectedPlayerIDs?: string[];
+  connectionLostPlayerIDs?: string[];
   connectionInfoBySeat?: Record<string, ConnectionInfo>;
   localSeatIDs: string[];
   gameStarted: boolean;
@@ -77,6 +81,7 @@ export function App() {
   const seatByPeer = useRef(new Map<string, string[]>());
   const seatByToken = useRef(new Map<string, string>());
   const connectedPeers = useRef(new Set<string>());
+  const connectionLostSeats = useRef(new Set<string>());
   const connectionInfoByPeer = useRef(new Map<string, ConnectionInfo>());
   const localSeatIdsRef = useRef<string[]>(['0']);
   const playerNamesRef = useRef<Record<string, string>>({});
@@ -167,6 +172,7 @@ export function App() {
       id,
       name: playerNamesRef.current[id] || defaultLobbyPlayerName(id, localSeatIdsRef.current, 'host'),
       connected: connectedBySeat.get(id) ?? false,
+      connectionLost: connectionLostSeats.current.has(id),
       connectionInfo: connectionInfoBySeat.get(id),
     }));
     setPlayers(roster);
@@ -183,6 +189,7 @@ export function App() {
       allPlayerIDsRef.current,
     );
     const connectedPlayerIDs = roster.filter((player) => player.connected).map((player) => player.id);
+    const connectionLostPlayerIDs = roster.filter((player) => player.connectionLost).map((player) => player.id);
     const connectionInfoBySeat = Object.fromEntries(
       roster.flatMap((player) => player.connected && player.connectionInfo
         ? [[player.id, player.connectionInfo] as const]
@@ -195,6 +202,7 @@ export function App() {
         gameId: selectedGameIdRef.current,
         playerIDs,
         connectedPlayerIDs,
+        connectionLostPlayerIDs,
         connectionInfoBySeat,
         localSeatIDs: seatIds,
         gameStarted: gameStartedRef.current,
@@ -339,6 +347,7 @@ export function App() {
     meshRef.current = null;
     connectedPeers.current.clear();
     connectionInfoByPeer.current.clear();
+    connectionLostSeats.current.clear();
   }, []);
 
   const launchHost = useCallback(async (preserveMesh = false, returnScreen?: Screen) => {
@@ -431,19 +440,33 @@ export function App() {
             }
           }
           seatByPeer.current.set(peerId, assignedSeats);
+          for (const seatId of assignedSeats) connectionLostSeats.current.delete(seatId);
           if (gameStartedRef.current) bridgeRef.current?.bindPeer(peerId, assignedSeats);
           saveHostRoster();
           pushLobbyRoster();
         });
         mesh.onPeerStatus(({ peerId, connected, error: peerError, connectionInfo }) => {
+          const wasConnected = connectedPeers.current.has(peerId);
           if (connected) {
             connectedPeers.current.add(peerId);
             if (connectionInfo) connectionInfoByPeer.current.set(peerId, connectionInfo);
+            for (const seatId of seatByPeer.current.get(peerId) ?? []) {
+              connectionLostSeats.current.delete(seatId);
+            }
           } else {
+            if (connectedPeers.current.has(peerId)) {
+              for (const seatId of seatByPeer.current.get(peerId) ?? []) {
+                connectionLostSeats.current.add(seatId);
+              }
+            }
             connectedPeers.current.delete(peerId);
             connectionInfoByPeer.current.delete(peerId);
           }
-          if (peerError) setError(connectionFailureMessage(peerError));
+          if (peerError) {
+            setError(connected
+              ? connectionFailureMessage(peerError)
+              : connectionLostMessage(peerError, wasConnected));
+          }
           const seatIds = seatByPeer.current.get(peerId);
           if (connected && seatIds?.length && bridgeRef.current) {
             bridgeRef.current.bindPeer(peerId, seatIds);
@@ -472,6 +495,7 @@ export function App() {
     seatByPeer.current.clear();
     seatByToken.current.clear();
     connectedPeers.current.clear();
+    connectionLostSeats.current.clear();
     connectionInfoByPeer.current.clear();
     nextSeat.current = 1;
     const snapshot = session.getHostSnapshot();
@@ -531,6 +555,7 @@ export function App() {
     seatByToken.current.clear();
     seatByPeer.current.clear();
     connectedPeers.current.clear();
+    connectionLostSeats.current.clear();
     connectionInfoByPeer.current.clear();
     nextSeat.current = 1;
     hostGameSettingsRef.current = defaultGameSettings(selectedGame.settings.host);
@@ -566,6 +591,47 @@ export function App() {
     setScreen('home');
   }, [closeMesh, selectedGame.settings.host, session, updateLocalSeats]);
 
+  const changeGame = useCallback(() => {
+    if (pairingRole !== 'host') return;
+    if (
+      gameStartedRef.current &&
+      gameState?.ctx.gameover === undefined &&
+      !window.confirm('Abandon this match and choose another game? Player seats and connections will stay in the room.')
+    ) return;
+
+    bridgeRef.current?.stop();
+    bridgeRef.current = null;
+    gameStartedRef.current = false;
+    setGameStarted(false);
+    setGameState(null);
+    setActiveSeatId(null);
+    setPinGateSeatId(null);
+    setRevealGateSeatId(null);
+    setHandoffSeatId(null);
+    setPendingHandoffSeatId(null);
+    previousTurnSeat.current = null;
+
+    const saved = session.getHostSnapshot()?.state as SavedHostData | undefined;
+    const roomData = { ...saved };
+    delete roomData.engineState;
+    session.saveHostSnapshot({
+      matchId: selectedGameIdRef.current,
+      state: {
+        ...roomData,
+        gameId: selectedGameIdRef.current,
+        seatByToken: Object.fromEntries(seatByToken.current),
+        localSeatIds: localSeatIdsRef.current,
+        gameSettings: hostGameSettingsRef.current,
+        playerNames: playerNamesRef.current,
+      } satisfies SavedHostData,
+    });
+    setHasSavedGame(false);
+    setCanResumeSavedGame(true);
+    setError('');
+    setScreen('lobby');
+    pushLobbyRoster();
+  }, [gameState?.ctx.gameover, pairingRole, pushLobbyRoster, session]);
+
   const configureJoinMesh = useCallback(() => {
     const mesh = new PeerMesh({
       role: 'peer',
@@ -588,12 +654,25 @@ export function App() {
       setSelectedGameId(selected.id);
       setLocalGameSettings(localSettingsStore.getGameSettings(selected.id, selected.settings.local));
       updateLocalSeats(message.localSeatIDs);
+      const leavingGame = gameStartedRef.current && !message.gameStarted;
       gameStartedRef.current = message.gameStarted;
       setGameStarted(message.gameStarted);
+      if (leavingGame) {
+        bridgeRef.current?.stop();
+        bridgeRef.current = null;
+        setGameState(null);
+        setActiveSeatId(null);
+        setPinGateSeatId(null);
+        setRevealGateSeatId(null);
+        setHandoffSeatId(null);
+        setPendingHandoffSeatId(null);
+        setScreen('lobby');
+      }
       setPlayers(message.playerIDs.map((id) => ({
         id,
         name: message.playerNames?.[id] || defaultLobbyPlayerName(id, message.localSeatIDs, 'join'),
         connected: message.connectedPlayerIDs?.includes(id) ?? true,
+        connectionLost: message.connectionLostPlayerIDs?.includes(id) ?? false,
         connectionInfo: message.connectionInfoBySeat?.[id],
       })));
       const receivedNames = isPlayerNames(message.playerNames) ? message.playerNames : {};
@@ -614,9 +693,15 @@ export function App() {
         }
       }
     });
+    let connectedBefore = false;
     mesh.onPeerStatus(({ connected, error: peerError }) => {
+      if (connected) connectedBefore = true;
       if (!connected) {
-        if (peerError) setError(connectionFailureMessage(peerError));
+        if (connectedBefore) {
+          setError(connectionToHostLostMessage(peerError));
+        } else if (peerError) {
+          setError(connectionFailureMessage(peerError));
+        }
         return;
       }
       setScreen('lobby');
@@ -932,14 +1017,18 @@ export function App() {
 
   useLayoutEffect(() => {
     const currentSeat = gameState?.ctx.currentPlayer;
-    if (screen !== 'game' || localSeatIds.length < 2 || !currentSeat) return;
+    if (screen !== 'game' || localSeatIds.length < 2 || !currentSeat || !gameState) return;
     if (previousTurnSeat.current === currentSeat) return;
     previousTurnSeat.current = currentSeat;
+    if (!selectedGame.requiresSeatHandoff(gameState.ctx)) {
+      setPendingHandoffSeatId(null);
+      return;
+    }
     setPinGateSeatId(null);
     setRevealGateSeatId(null);
     setHandoffSeatId(null);
     setPendingHandoffSeatId(currentSeat);
-  }, [gameState?.ctx.currentPlayer, localSeatIds, pinStore, screen]);
+  }, [gameState, localSeatIds, screen, selectedGame]);
 
   const setSeatPin = useCallback((seatId: string, pin: string) => {
     void pinStore.setPin(seatId, pin)
@@ -1079,6 +1168,7 @@ export function App() {
         onRemovePin={removeSeatPin}
         onPlayerNameChange={updatePlayerName}
         onStart={startGame}
+        onChangeGame={changeGame}
         onDiscardRoom={discardRoom}
         isHost={pairingRole === 'host'}
         canAddSeats={!gameStarted}
@@ -1136,7 +1226,12 @@ export function App() {
         ) : pendingHandoffSeatId ? (
           <TurnFeedback seatName={playerDisplayName(playerNames, pendingHandoffSeatId)} />
         ) : gameState ? (
-          <p class="muted">Waiting for {playerDisplayName(playerNames, gameState.ctx.currentPlayer)}…</p>
+          <div class="waiting-player-card" role="status">
+            <span class="waiting-player-icon" aria-hidden="true">🃏</span>
+            <p class="eyebrow">YOUR TURN IS COMING</p>
+            <strong>Waiting for {playerDisplayName(playerNames, gameState.ctx.currentPlayer)}</strong>
+            <span class="waiting-player-dots" aria-hidden="true"><i /><i /><i /></span>
+          </div>
         ) : (
           <p class="muted">Getting the game ready…</p>
         )}
@@ -1148,6 +1243,11 @@ export function App() {
           setPendingHandoffSeatId(null);
           setScreen('lobby');
         }}>Back to lobby</button>
+        {pairingRole === 'host' && (
+          <button class="text-button game-lobby-link" onClick={changeGame}>
+            Change game / abandon match
+          </button>
+        )}
       </section>
     );
   }
@@ -1196,6 +1296,9 @@ function isLobbyRosterMessage(value: unknown): value is LobbyRosterMessage {
     (value.connectedPlayerIDs === undefined ||
       (Array.isArray(value.connectedPlayerIDs) &&
         value.connectedPlayerIDs.every((id) => typeof id === 'string'))) &&
+      (value.connectionLostPlayerIDs === undefined ||
+        (Array.isArray(value.connectionLostPlayerIDs) &&
+          value.connectionLostPlayerIDs.every((id) => typeof id === 'string'))) &&
     (value.connectionInfoBySeat === undefined ||
       (isRecord(value.connectionInfoBySeat) &&
         Object.values(value.connectionInfoBySeat).every(isConnectionInfo))) &&
@@ -1264,5 +1367,14 @@ function errorMessage(cause: unknown): string {
 }
 
 function connectionFailureMessage(reason: string): string {
-  return `WebRTC connection failed: ${reason}. The app tried local and STUN-assisted routes. This Wi-Fi may isolate devices or a firewall may block peer-to-peer traffic; try a personal hotspot or a network that permits device-to-device connections.`;
+  return `Could not connect: ${reason}. Keep both screens open and retry. On the same Wi-Fi, check for guest-network or AP/client isolation and disable VPNs; otherwise try a personal hotspot. STUN cannot bypass blocked UDP, and this app does not currently have a TURN relay.`;
+}
+
+function connectionLostMessage(reason: string | undefined, hadConnected: boolean): string {
+  if (!hadConnected) return connectionFailureMessage(reason ?? 'The connection ended before setup completed.');
+  return `A player lost connection${reason ? ` (${reason})` : ''}. Their seat is saved. Ask them to rejoin from the same device using the host’s current invite code.`;
+}
+
+function connectionToHostLostMessage(reason: string | undefined): string {
+  return `Connection to the host was lost${reason ? ` (${reason})` : ''}. Your seat token is saved. Rejoin using the host’s current invite code.`;
 }

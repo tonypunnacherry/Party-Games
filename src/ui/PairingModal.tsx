@@ -29,6 +29,7 @@ export function PairingModal({
   const [scannerOpen, setScannerOpen] = useState(false);
   const [manualValue, setManualValue] = useState('');
   const [cameraError, setCameraError] = useState('');
+  const [scanHint, setScanHint] = useState('');
   const [copyFeedback, setCopyFeedback] = useState('');
   const [scanningPhoto, setScanningPhoto] = useState(false);
   const scanner = useRef<Html5Qrcode | null>(null);
@@ -40,7 +41,7 @@ export function PairingModal({
       setQrData('');
       return;
     }
-    QRCode.toDataURL(signal,     { width: 360, margin: 2, errorCorrectionLevel: 'M' })
+    QRCode.toDataURL(signal, { width: 480, margin: 3, errorCorrectionLevel: 'M' })
       .then((data) => { if (active) setQrData(data); })
       .catch((cause: unknown) => { if (active) setCameraError(errorMessage(cause)); });
     return () => { active = false; };
@@ -49,31 +50,61 @@ export function PairingModal({
   useEffect(() => {
     if (!scannerOpen) return;
     let active = true;
+    const hintTimer = window.setTimeout(() => {
+      if (active) setScanHint('Keep the entire code in frame, steady and well lit. You can also paste the code or scan a photo.');
+    }, 5000);
     void import('html5-qrcode')
-      .then(({ Html5Qrcode: Html5QrcodeClient }) => {
+      .then(async ({ Html5Qrcode: Html5QrcodeClient, Html5QrcodeSupportedFormats }) => {
         if (!active) return;
         setCameraError('');
-        const instance = new Html5QrcodeClient('pairing-camera-reader');
+        setScanHint('Center the whole QR code in the frame.');
+        const instance = new Html5QrcodeClient('pairing-camera-reader', {
+          formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE],
+          verbose: false,
+        });
         scanner.current = instance;
-        return instance.start(
-          { facingMode: 'environment' },
-          {
-            fps: 10,
-            qrbox: (width, height) => {
-              const edge = Math.floor(Math.min(width, height) * 0.9);
-              return { width: edge, height: edge };
-            },
-          },
-          (decoded) => {
+        let started = false;
+        let scanned = false;
+        const config = {
+          fps: 15,
+        };
+        const onDecoded = (decoded: string) => {
+          if (scanned) return;
+          scanned = true;
+          setCameraError('');
+          setScanHint('');
+          if (started) {
             void instance.stop().catch((cause: unknown) =>
               setCameraError(`Could not stop the camera: ${errorMessage(cause)}`),
             );
-            scanner.current = null;
-            setScannerOpen(false);
-            onScan(decoded);
-          },
-          () => undefined,
-        );
+          }
+          scanner.current = null;
+          setScannerOpen(false);
+          onScan(decoded);
+        };
+        try {
+          const cameras = await Html5QrcodeClient.getCameras().catch(() => []);
+          if (!active) return;
+          const rearCamera = cameras.find(({ label }) => /back|rear|environment/i.test(label));
+          const primaryCamera = rearCamera?.id ?? { facingMode: 'environment' };
+          try {
+            await instance.start(primaryCamera, config, onDecoded, () => undefined);
+            started = true;
+          } catch (primaryCause) {
+            if (!active) return;
+            const fallbackCamera = rearCamera ? { facingMode: 'environment' } : cameras[0]?.id;
+            if (!fallbackCamera) throw primaryCause;
+            await instance.start(fallbackCamera, config, onDecoded, () => undefined);
+            started = true;
+          }
+        } catch (cameraCause) {
+          if (!active) return;
+          throw cameraCause;
+        }
+        if (!active && started) {
+          await instance.stop();
+          return;
+        }
       })
       .catch((cause: unknown) => {
         if (!active) return;
@@ -82,11 +113,13 @@ export function PairingModal({
       });
     return () => {
       active = false;
+      window.clearTimeout(hintTimer);
       if (scanner.current) {
-        void scanner.current.stop().catch((cause: unknown) =>
-          setCameraError(`Could not stop the camera: ${errorMessage(cause)}`),
-        );
+        const currentScanner = scanner.current;
         scanner.current = null;
+        void currentScanner.stop().catch((cause: unknown) => {
+          if (active) setCameraError(`Could not stop the camera: ${errorMessage(cause)}`);
+        });
       }
     };
   }, [scannerOpen, onScan]);
@@ -137,7 +170,7 @@ export function PairingModal({
               : 'Share your invite code. Friends use it to join, then send their reply code back here.'
             : step === 'answer'
               ? 'Copy this reply code and paste it into the host tab. Keep this tab open.'
-              : 'Paste the host’s invite code below, or scan the code from the host’s screen.'}
+            : 'Paste the host’s invite code below, or scan the code from the host’s screen. Rejoining on this device reclaims your saved seat; the host must share a current invite code.'}
         </p>
         <p class="mode-hint">
           Connection is automatic. The app tries direct Wi-Fi and STUN-assisted routes without requiring a mode choice.
@@ -157,6 +190,7 @@ export function PairingModal({
         {waiting && <div class="waiting-dots" aria-label="Waiting for connection"><i /><i /><i /></div>}
         {error && <p class="error-message" role="alert">{error}</p>}
         {cameraError && <p class="error-message" role="alert">{cameraError}</p>}
+        {scannerOpen && <p class="scan-instructions" role="status">{scanHint || 'Center the whole QR code in the frame.'}</p>}
         {error && (
           <button
             class="button button-secondary pairing-retry"
@@ -212,6 +246,7 @@ export function PairingModal({
               class="text-button scan-toggle"
               onClick={() => {
                 setCameraError('');
+                setScanHint('');
                 setScannerOpen(!scannerOpen);
               }}
             >

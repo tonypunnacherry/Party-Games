@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { GameEngine } from '../../engine/GameEngine';
+import { findGameRuntime } from '../catalog';
 import { imposterGame } from './game';
 import type { ImposterPlayerView, ImposterState } from './game';
+import { IMPOSTER_WORDS } from './words';
 
 function engineFor(settings: Record<string, string | number | boolean> = {}) {
   return new GameEngine<ImposterState>(imposterGame, 4, undefined, () => 0.25, settings);
@@ -19,6 +21,27 @@ function startVote(engine: GameEngine<ImposterState>) {
 }
 
 describe('Imposter Word', () => {
+  it('skips local seat delays during open clue and result phases', () => {
+    const ctx = engineFor().getState().ctx;
+    const requiresHandoff = findGameRuntime('imposter-word')!.requiresSeatHandoff;
+
+    expect(requiresHandoff(ctx)).toBe(true);
+    ctx.phase = 'clue';
+    expect(requiresHandoff(ctx)).toBe(false);
+    ctx.phase = 'clueEnd';
+    expect(requiresHandoff(ctx)).toBe(false);
+    ctx.phase = 'vote';
+    expect(requiresHandoff(ctx)).toBe(true);
+    ctx.phase = 'result';
+    expect(requiresHandoff(ctx)).toBe(false);
+  });
+
+  it('provides a large dictionary of distinct, hinted words', () => {
+    expect(IMPOSTER_WORDS.length).toBeGreaterThanOrEqual(150);
+    expect(new Set(IMPOSTER_WORDS.map(({ word }) => word)).size).toBe(IMPOSTER_WORDS.length);
+    expect(IMPOSTER_WORDS.every(({ category, hint }) => category.length > 0 && hint.length > 0)).toBe(true);
+  });
+
   it('keeps roles and the secret word private in player views', () => {
     const engine = engineFor();
     const full = engine.getState().G;
@@ -54,9 +77,10 @@ describe('Imposter Word', () => {
 
     engine.dispatch('2', 'submitClue', ['a typed clue']);
     expect(engine.getState().ctx.phase).toBe('clue');
-    expect(engine.getState().G.clues).toEqual({ '2': 'a typed clue' });
+    expect(engine.getState().G.clues).toEqual({ '2': ['a typed clue'] });
     expect(engine.getPlayerView('2').G).toMatchObject({ revealedImposters: null, revealedSecretWord: null });
-    expect(() => engine.dispatch('2', 'submitClue', ['another clue'])).toThrow();
+    engine.dispatch('2', 'submitClue', ['another clue']);
+    expect(engine.getState().G.clues['2']).toEqual(['a typed clue', 'another clue']);
 
     startVote(engine);
     const imposterID = firstGame.imposters[0];
@@ -126,7 +150,8 @@ describe('Imposter Word', () => {
     acknowledgeAll(engine);
     expect(() => engine.dispatch('0', 'submitClue', [''])).toThrow();
     engine.dispatch('0', 'submitClue', ['alpha']);
-    expect(() => engine.dispatch('0', 'submitClue', ['beta'])).toThrow();
+    engine.dispatch('0', 'submitClue', ['beta']);
+    expect(engine.getState().G.clues['0']).toEqual(['alpha', 'beta']);
     expect(() => engine.dispatch('0', 'castVote', ['0'])).toThrow();
     startVote(engine);
     engine.dispatch('0', 'castVote', ['1']);
@@ -162,6 +187,37 @@ describe('Imposter Word', () => {
     expect(engine.getState().ctx.phase).toBe('clue');
     engine.dispatch('0', 'startVote');
     expect(engine.getState().ctx.phase).toBe('vote');
+  });
+
+  it('lets only the host finish a clue round and start another one', () => {
+    const engine = engineFor();
+    acknowledgeAll(engine);
+    engine.dispatch('1', 'submitClue', ['first clue']);
+    engine.dispatch('1', 'submitClue', ['second clue']);
+
+    expect(() => engine.dispatch('2', 'finishClueRound')).toThrow();
+    engine.dispatch('0', 'finishClueRound');
+    expect(engine.getState().ctx.phase).toBe('clueEnd');
+    expect(engine.getState().G.clueHistory).toEqual([{ '1': ['first clue', 'second clue'] }]);
+    expect(() => engine.dispatch('2', 'nextClueRound')).toThrow();
+    engine.dispatch('0', 'nextClueRound');
+
+    expect(engine.getState().ctx.phase).toBe('clue');
+    expect(engine.getState().G.clueRound).toBe(2);
+    expect(engine.getState().G.clues).toEqual({});
+  });
+
+  it('reveals an optional hint only to an imposter when enabled', () => {
+    const engine = engineFor({ imposterHints: true });
+    const imposterID = engine.getState().G.imposters[0];
+    const crewID = engine.getState().ctx.playOrder.find((id) => id !== imposterID)!;
+
+    expect(engine.getPlayerView(imposterID).G).toMatchObject({ imposterHintsEnabled: true });
+    expect(engine.getPlayerView(imposterID).G).toHaveProperty(
+      'imposterHint',
+      IMPOSTER_WORDS.find(({ word }) => word === engine.getState().G.secretWord)?.hint,
+    );
+    expect(engine.getPlayerView(crewID).G).toHaveProperty('imposterHint', null);
   });
 
   it('allows a new game after a voted game while keeping cumulative scores', () => {

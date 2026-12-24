@@ -7,10 +7,13 @@ const qrImageMock = vi.hoisted(() => ({
   clear: vi.fn(),
   start: vi.fn(),
   stop: vi.fn(),
+  getCameras: vi.fn(),
 }));
 
 vi.mock('html5-qrcode', () => ({
+  Html5QrcodeSupportedFormats: { QR_CODE: 0 },
   Html5Qrcode: class {
+    static getCameras = qrImageMock.getCameras;
     scanFile = qrImageMock.scanFile;
     clear = qrImageMock.clear;
     start = qrImageMock.start;
@@ -24,6 +27,7 @@ beforeEach(() => {
   qrImageMock.scanFile.mockResolvedValue('decoded-signal');
   qrImageMock.start.mockResolvedValue(null);
   qrImageMock.stop.mockResolvedValue(undefined);
+  qrImageMock.getCameras.mockResolvedValue([]);
 });
 
 function renderJoinPairing(onScan = vi.fn()) {
@@ -90,5 +94,22 @@ describe('PairingModal QR photo capture', () => {
     expect(await screen.findByText(/Camera permission was denied.*take\/select a QR photo or paste/)).toBeTruthy();
     expect(screen.getByLabelText('Take or choose a QR photo')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Join room' })).toBeTruthy();
+  });
+
+  it('prefers a rear camera and gives users guidance while scanning', async () => {
+    qrImageMock.getCameras.mockResolvedValueOnce([
+      { id: 'front-camera', label: 'Front camera' },
+      { id: 'rear-camera', label: 'Back camera' },
+    ]);
+    renderJoinPairing();
+    fireEvent.click(screen.getByRole('button', { name: 'Scan host invite QR instead' }));
+
+    await waitFor(() => expect(qrImageMock.start).toHaveBeenCalledWith(
+      'rear-camera',
+      expect.objectContaining({ fps: 15 }),
+      expect.any(Function),
+      expect.any(Function),
+    ));
+    expect(await screen.findByText('Center the whole QR code in the frame.')).toBeTruthy();
   });
 });

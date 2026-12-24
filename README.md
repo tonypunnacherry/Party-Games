@@ -12,7 +12,7 @@ Game definitions can declare `settings.host` and `settings.local` in `src/engine
 
 Card-game views share game-agnostic presentation primitives in `src/ui/cards/CardTable.tsx`: a felt table, percentage-positioned piles, a horizontally swipeable bottom hand, drag-and-drop card targets, and point tokens. Hands scroll as spaced cards with gentle snap and deal-in motion; newly placed cards land with a short animation. Games provide their own card faces and rules, so the shared UI does not assume a particular deck or suit system. Bluff supports dragging cards to the pile to select them (with tap-to-select as a touch-friendly fallback); Four-Color Shed supports dragging playable cards to the discard pile.
 
-The app restores the last room step and saved host game after a page refresh. A refresh ends WebRTC connections, so the host generates a fresh invite and other devices must rejoin. A host can resume a compatible saved game or discard it and start a fresh room.
+The app restores the last room step and saved host game after a page refresh. A refresh ends WebRTC connections, so the host generates a fresh invite and other devices must rejoin. Rejoining on the same device reclaims its saved seat. A host can resume a compatible saved game or discard it and start a fresh room.
 
 ## Run locally
 
@@ -23,7 +23,7 @@ npx vitest run
 npm run build
 ```
 
-For nearby play, each phone needs to load/install the app while online at least once (or receive the built static files through an available local web server), then connect to the same Wi-Fi or hotspot. Pairing automatically tries direct local candidates and Internet STUN candidates when available; the invite QR carries the setup, so players do not need to choose a connection mode. Networks that block peer-to-peer traffic may still require a different Wi-Fi network or hotspot.
+For nearby play, each phone needs to load/install the app while online at least once (or receive the built static files through an available local web server), then connect to the same Wi-Fi or hotspot. Pairing automatically tries direct local candidates and multiple public STUN servers; the invite QR carries the setup, so players do not need to choose a connection mode. STUN cannot bypass blocked UDP or router guest/client isolation, and this app does not currently use a TURN relay. If pairing fails on the same Wi-Fi, try a non-guest network, disable VPNs, check for AP/client isolation, or use a hotspot. A fresh invite QR is required after a connection or page refresh because each WebRTC invite is tied to a specific peer connection.
 
 The production build in `dist/` is static and can be published to GitHub Pages. The installed PWA precaches its app assets for subsequent offline launches. Camera access requires browser permission; manual copy/paste signaling is available from the pairing screen if scanning is unavailable.
 

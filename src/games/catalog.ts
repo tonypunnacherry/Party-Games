@@ -40,6 +40,7 @@ const imposterRuntime = defineGameRuntime(
     topology: props.topology,
     onMove: props.move,
   }),
+  (ctx) => ctx.phase !== 'clue' && ctx.phase !== 'clueEnd' && ctx.phase !== 'result',
 );
 
 const bluffRuntime = defineGameRuntime(
@@ -144,8 +145,10 @@ function isCompatibleImposterState(value: unknown): value is EngineState<Imposte
     (game.clueMode !== 'spoken' && game.clueMode !== 'typed') ||
     typeof game.trackClues !== 'boolean' ||
     typeof game.votingEnabled !== 'boolean' ||
+    (game.imposterHintsEnabled !== undefined && typeof game.imposterHintsEnabled !== 'boolean') ||
     typeof game.category !== 'string' ||
     typeof game.secretWord !== 'string' ||
+    (game.hint !== undefined && typeof game.hint !== 'string') ||
     typeof game.randomSeed !== 'number' ||
     (game.transition !== null &&
       game.transition !== 'reveal' &&
@@ -164,15 +167,20 @@ function isCompatibleImposterState(value: unknown): value is EngineState<Imposte
     !isRecord(votes) ||
     !isRecord(scores) ||
     !Array.isArray(game.clueHistory) ||
-    !game.clueHistory.every((entry) => isRecord(entry) && Object.values(entry).every((clue) => typeof clue === 'string'))
+    !game.clueHistory.every((entry) => isRecord(entry) && Object.values(entry).every(isClueList))
   ) return false;
   return players.every((id) =>
     (roles[id] === 'imposter' || roles[id] === 'crew') &&
     typeof acknowledged[id] === 'boolean' &&
     typeof scores[id] === 'number',
   ) &&
-    Object.values(clues).every((clue) => typeof clue === 'string') &&
+    Object.values(clues).every(isClueList) &&
     Object.values(votes).every((id) => typeof id === 'string' && players.includes(id));
+}
+
+function isClueList(value: unknown): boolean {
+  return typeof value === 'string' ||
+    (Array.isArray(value) && value.every((clue) => typeof clue === 'string'));
 }
 
 function isCompatibleBluffState(value: unknown): value is EngineState<BluffState> {

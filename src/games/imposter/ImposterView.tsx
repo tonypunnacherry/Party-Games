@@ -74,38 +74,40 @@ export function ImposterView({ G, ctx, playerID, playerNames, topology, onMove }
           <h2>Discuss clues freely</h2>
           <p class="turn-message">
             Say clues aloud as often as you like. No turn declarations are needed.
-            You can optionally share one typed clue here.
+            Add typed clues as often as useful; the host decides when to finish the round.
           </p>
           <PrivateWordReminder
             key={playerID}
             category={G.category}
             ownRole={G.ownRole}
             secretWord={G.ownSecretWord}
+            imposterHint={G.imposterHint}
           />
-          {G.clues[playerID] !== undefined ? (
-            <p>Your typed clue: <strong>{G.clues[playerID]}</strong></p>
-          ) : sharingClue ? (
+          {sharingClue || !G.clues[playerID]?.length ? (
             <ClueForm
               onSubmit={(clue) => {
                 onMove('submitClue', clue);
                 setSharingClue(false);
               }}
             />
-          ) : (
-            <button class="button" onClick={() => setSharingClue(true)}>Share clue by typing</button>
-          )}
+          ) : <button class="button" onClick={() => setSharingClue(true)}>Add another typed clue</button>}
           {Object.keys(G.clues).length > 0 && (
             <ol class="imposter-clue-list" aria-label="Typed clues shared">
-              {ctx.playOrder.filter((id) => G.clues[id] !== undefined).map((id) => (
-                <li class="done" key={id}>
-                  <strong>{id === playerID ? 'You' : playerName(id)}</strong>
-                  <small>{G.clues[id]}</small>
-                </li>
-              ))}
+              {ctx.playOrder.flatMap((id) =>
+                (G.clues[id] ?? []).map((clue, index) => (
+                  <li class="done" key={`${id}-${index}`}>
+                    <strong title={id === playerID ? 'You' : playerName(id)}>
+                      {id === playerID ? 'You' : playerName(id)}
+                    </strong>
+                    <small>{clue}</small>
+                  </li>
+                )),
+              )}
             </ol>
           )}
           {isHost && (
             <div class="choice-grid">
+              <button class="button" onClick={() => onMove('finishClueRound')}>Finish clue round</button>
               <button class="button" onClick={() => onMove('revealImposter')}>Reveal imposter</button>
               <button class="button button-primary" onClick={() => onMove('startVote')}>Vote</button>
               <button class="button button-secondary" onClick={() => onMove('nextGame')}>Next word</button>
@@ -125,7 +127,7 @@ export function ImposterView({ G, ctx, playerID, playerNames, topology, onMove }
                 : 'The same word and roles stay in play. Continue at your own pace, or deal a new word.'
               : `Waiting for ${playerName(ctx.currentPlayer)} to choose what happens next.`}
           </p>
-          {isActive && (
+          {isHost && (
             <div class="choice-grid">
               <button class="button" onClick={() => onMove('nextClueRound')}>Another clue round</button>
               {G.votingEnabled && (
@@ -136,12 +138,15 @@ export function ImposterView({ G, ctx, playerID, playerNames, topology, onMove }
               </button>
             </div>
           )}
-          {G.clueHistory.length > 0 && G.clueMode === 'typed' && (
+          {G.clueHistory.length > 0 && (
             <details>
               <summary>Review earlier clue rounds</summary>
               {G.clueHistory.map((roundClues, index) => (
                 <p key={index}>
-                  Round {index + 1}: {ctx.playOrder.map((id) => roundClues[id] ?? '').filter(Boolean).join(' · ')}
+                  Round {index + 1}:{' '}
+                  {ctx.playOrder.flatMap((id) => (roundClues[id] ?? []).map((clue) =>
+                    `${id === playerID ? 'You' : playerName(id)}: ${clue}`,
+                  )).join(' · ')}
                 </p>
               ))}
             </details>
@@ -223,9 +228,10 @@ interface PrivateWordReminderProps {
   category: string;
   ownRole: ImposterPlayerView['ownRole'];
   secretWord: string | null;
+  imposterHint: string | null;
 }
 
-function PrivateWordReminder({ category, ownRole, secretWord }: PrivateWordReminderProps) {
+function PrivateWordReminder({ category, ownRole, secretWord, imposterHint }: PrivateWordReminderProps) {
   const [visible, setVisible] = useState(false);
   const label = ownRole === 'crew' ? 'category & word' : 'category & role';
 
@@ -243,7 +249,12 @@ function PrivateWordReminder({ category, ownRole, secretWord }: PrivateWordRemin
           <p>Category: <strong>{category}</strong></p>
           {ownRole === 'crew'
             ? <p>Word: <strong>{secretWord}</strong></p>
-            : <p>You are the imposter. You were not given the word.</p>}
+            : (
+              <>
+                <p>You are the imposter. You were not given the word.</p>
+                {imposterHint && <p>Hint: <strong>{imposterHint}</strong></p>}
+              </>
+            )}
         </div>
       )}
     </div>
