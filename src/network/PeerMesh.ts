@@ -30,7 +30,7 @@ export class PeerMesh implements IMeshTransport {
   constructor(options: PeerMeshOptions) {
     this.role = options.role;
     this.iceServers = options.iceServers ?? [];
-    this.maxPeers = options.maxPeers ?? 7;
+    this.maxPeers = options.maxPeers ?? 9;
     this.iceCompleteTimeoutMs = options.iceCompleteTimeoutMs ?? 1500;
     this.createPeer = options.createPeer ?? defaultPeerFactory;
   }
@@ -98,7 +98,7 @@ export class PeerMesh implements IMeshTransport {
 
   private addPeer(peerId: string, initiator: boolean): SimplePeer {
     if (this.peers.has(peerId)) throw new Error(`A connection for ${peerId} already exists.`);
-    if (this.peers.size >= this.maxPeers) throw new Error('This room is full (maximum 8 players).');
+    if (this.peers.size >= this.maxPeers) throw new Error(`This room is full (maximum ${this.maxPeers + 1} devices).`);
     const peer = this.createPeer({
       initiator,
       trickle: false,

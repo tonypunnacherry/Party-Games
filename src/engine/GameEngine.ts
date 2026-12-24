@@ -135,7 +135,7 @@ export class GameEngine<G> {
     const { ctx } = state;
     const currentPosition = ctx.playOrder.indexOf(ctx.currentPlayer);
     const defaultNext = ctx.playOrder[(currentPosition + 1) % ctx.playOrder.length];
-    const next = this.game.nextPlayer?.(ctx.currentPlayer, ctx.playOrder) ?? defaultNext;
+    const next = this.game.nextPlayer?.(ctx.currentPlayer, ctx.playOrder, state.G) ?? defaultNext;
     if (!ctx.playOrder.includes(next)) throw new Error(`Next player "${next}" is not in the play order.`);
     ctx.playOrderPos = ctx.playOrder.indexOf(next);
     ctx.currentPlayer = next;

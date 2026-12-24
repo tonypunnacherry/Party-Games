@@ -94,7 +94,7 @@ export interface GameDefinition<G> {
   phases?: Record<string, GamePhase<G>>;
   playOrder?: (numPlayers: number) => string[];
   firstPlayer?: (playOrder: readonly string[]) => string;
-  nextPlayer?: (currentPlayer: string, playOrder: readonly string[]) => string;
+  nextPlayer?: (currentPlayer: string, playOrder: readonly string[], G: G) => string;
   endIf?: (context: Omit<GameMoveContext<G>, 'playerID'>) => unknown;
   playerView?: (context: Omit<GameMoveContext<G>, 'playerID'> & { playerID: string }) => unknown;
 }

@@ -287,6 +287,26 @@ describe('GameEngine', () => {
     expect(engine.getState().ctx.turn).toBe(2);
     expect(engine.getState().ctx.currentPlayer).toBe('1');
   });
+
+  it('lets game state determine the next player for reversible turn order', () => {
+    const reverseGame: GameDefinition<{ direction: 1 | -1 }> = {
+      id: 'reverse-turn-test',
+      name: 'reverse-turn-test',
+      setup: () => ({ direction: 1 }),
+      moves: {
+        reverse: ({ G }) => ({ direction: G.direction === 1 ? -1 : 1 }),
+      },
+      nextPlayer: (currentPlayer, playOrder, G) => {
+        const index = playOrder.indexOf(currentPlayer);
+        return playOrder[(index + G.direction + playOrder.length) % playOrder.length];
+      },
+    };
+    const engine = new GameEngine(reverseGame, 3);
+
+    engine.dispatch('0', 'reverse');
+
+    expect(engine.getState().ctx.currentPlayer).toBe('2');
+  });
 });
 
 describe('SessionStore', () => {

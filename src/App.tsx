@@ -1,6 +1,5 @@
 import type { ComponentChildren } from 'preact';
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
-import { GameBridge } from './engine/GameBridge';
 import { LocalSettingsStore } from './engine/LocalSettingsStore';
 import { requestWakeLock, SessionStore } from './engine/SessionStore';
 import { SeatPinStore } from './engine/SeatPinStore';
@@ -8,9 +7,8 @@ import { playLocalFeedback, prepareLocalFeedback } from './engine/feedback';
 import type { GeneralLocalSettings } from './engine/LocalSettingsStore';
 import type { EngineState, GameSettingValue } from './engine/types';
 import { defaultGameSettings, resolveGameSettings } from './engine/settings';
-import type { HighCardState } from './games/highCard/game';
-import { highCardGame } from './games/highCard/game';
-import { HighCardView } from './games/highCard/HighCardView';
+import { defaultGameId, findGameRuntime, gameCatalog, getGameRuntime } from './games/catalog';
+import type { RuntimeBridge, RuntimeGameState } from './games/runtime';
 import { PeerMesh } from './network/PeerMesh';
 import { decodeSignal, encodeSignal } from './network/SignalCodec';
 import { HomeScreen } from './ui/HomeScreen';
@@ -22,9 +20,11 @@ import { SeatTabs } from './ui/SeatTabs';
 
 type Screen = 'home' | 'pairing' | 'lobby' | 'game';
 type PairingStep = 'offer' | 'answer' | 'waiting';
+const MAX_PLAYER_SEATS = 10;
 
 interface SavedHostData {
-  engineState?: EngineState<HighCardState>;
+  gameId?: string;
+  engineState?: EngineState<unknown>;
   seatByToken?: Record<string, string>;
   localSeatIds?: string[];
   gameSettings?: Record<string, GameSettingValue>;
@@ -37,6 +37,7 @@ interface LobbySeatRequest {
 
 interface LobbyRosterMessage {
   type: 'lobby-roster';
+  gameId: string;
   playerIDs: string[];
   connectedPlayerIDs?: string[];
   localSeatIDs: string[];
@@ -56,7 +57,7 @@ export function App() {
   const pinStore = pinStoreRef.current;
   const hostOfferOperation = useRef(0);
   const meshRef = useRef<PeerMesh | null>(null);
-  const bridgeRef = useRef<GameBridge<HighCardState> | null>(null);
+  const bridgeRef = useRef<RuntimeBridge | null>(null);
   const seatByPeer = useRef(new Map<string, string[]>());
   const seatByToken = useRef(new Map<string, string>());
   const connectedPeers = useRef(new Set<string>());
@@ -75,7 +76,14 @@ export function App() {
       : savedScreen;
   const restoreOnLoad = useRef({ pending: savedScreen !== 'home', role: savedRole, screen: savedScreen });
   const restoreJoinGame = useRef(savedRole === 'join' && savedScreen === 'game');
-  const initialHostSettings = defaultGameSettings(highCardGame.settings?.host);
+  const initialSnapshot = session.getHostSnapshot();
+  const initialSavedData = initialSnapshot?.state as SavedHostData | undefined;
+  const initialGameId = [initialSavedData?.gameId, initialSnapshot?.matchId]
+    .find((id): id is string => Boolean(id && findGameRuntime(id))) ?? defaultGameId;
+  const [selectedGameId, setSelectedGameId] = useState(initialGameId);
+  const selectedGameIdRef = useRef(initialGameId);
+  const selectedGame = getGameRuntime(selectedGameId);
+  const initialHostSettings = defaultGameSettings(selectedGame.settings.host);
   const hostGameSettingsRef = useRef(initialHostSettings);
   const [screen, setScreen] = useState<Screen>(initialScreen);
   const [pairingRole, setPairingRole] = useState<PairingRole>(savedRole);
@@ -84,29 +92,27 @@ export function App() {
   const [internetMode, setInternetMode] = useState(false);
   const [generalSettings, setGeneralSettings] = useState<GeneralLocalSettings>(() => localSettingsStore.getGeneral());
   const [localGameSettings, setLocalGameSettings] = useState(() =>
-    localSettingsStore.getGameSettings(highCardGame.id, highCardGame.settings?.local),
+    localSettingsStore.getGameSettings(selectedGame.id, selectedGame.settings.local),
   );
   const [hostGameSettings, setHostGameSettings] = useState(initialHostSettings);
   const [localSeatIds, setLocalSeatIds] = useState<string[]>(['0']);
   const [protectedSeatIds, setProtectedSeatIds] = useState<string[]>(() => pinStore.getProtectedSeatIds());
   const [activeSeatId, setActiveSeatId] = useState<string | null>(null);
   const [pinGateSeatId, setPinGateSeatId] = useState<string | null>(null);
-  const [gameState, setGameState] = useState<{
-    G: unknown;
-    ctx: EngineState<HighCardState>['ctx'];
-    revision: number;
-  } | null>(null);
+  const [gameState, setGameState] = useState<RuntimeGameState | null>(null);
   const [players, setPlayers] = useState<LobbyPlayer[]>([{ id: '0', name: 'You', connected: true }]);
   const [error, setError] = useState('');
   const [gameStarted, setGameStarted] = useState(false);
   const [hasSavedGame, setHasSavedGame] = useState(() => {
-    const saved = session.getHostSnapshot()?.state as SavedHostData | undefined;
+    const saved = initialSnapshot?.state as SavedHostData | undefined;
     return Boolean(saved?.engineState);
   });
   const [canResumeSavedGame, setCanResumeSavedGame] = useState(() => {
-    const saved = session.getHostSnapshot()?.state as SavedHostData | undefined;
-    return isCompatibleHighCardState(saved?.engineState);
+    const saved = initialSnapshot?.state as SavedHostData | undefined;
+    return getGameRuntime(initialGameId).isCompatibleState(saved?.engineState);
   });
+
+  selectedGameIdRef.current = selectedGameId;
 
   const updateLocalSeats = useCallback((ids: string[]) => {
     localSeatIdsRef.current = ids;
@@ -151,6 +157,7 @@ export function App() {
       if (!connectedPeers.current.has(peerId)) continue;
       mesh.send(peerId, {
         type: 'lobby-roster',
+        gameId: selectedGameIdRef.current,
         playerIDs,
         connectedPlayerIDs,
         localSeatIDs: seatIds,
@@ -163,9 +170,10 @@ export function App() {
   const saveHostRoster = useCallback(() => {
     const priorData = session.getHostSnapshot()?.state as SavedHostData | undefined;
     session.saveHostSnapshot({
-      matchId: 'hotspot-high-card',
+      matchId: selectedGameIdRef.current,
       state: {
         ...priorData,
+        gameId: selectedGameIdRef.current,
         seatByToken: Object.fromEntries(seatByToken.current),
         localSeatIds: localSeatIdsRef.current,
         engineState: bridgeRef.current?.getRawState() ?? priorData?.engineState,
@@ -177,7 +185,7 @@ export function App() {
   const updateHostGameSetting = useCallback((key: string, value: GameSettingValue) => {
     if (gameStartedRef.current) return;
     try {
-      const settings = resolveGameSettings(highCardGame.settings?.host, {
+      const settings = resolveGameSettings(getGameRuntime(selectedGameIdRef.current).settings.host, {
         ...hostGameSettingsRef.current,
         [key]: value,
       });
@@ -193,17 +201,41 @@ export function App() {
 
   const updateLocalGameSetting = useCallback((key: string, value: GameSettingValue) => {
     try {
-      const settings = resolveGameSettings(highCardGame.settings?.local, {
+      const currentGame = getGameRuntime(selectedGameIdRef.current);
+      const settings = resolveGameSettings(currentGame.settings.local, {
         ...localGameSettings,
         [key]: value,
       });
-      localSettingsStore.saveGameSettings(highCardGame.id, settings);
+      localSettingsStore.saveGameSettings(currentGame.id, settings);
       setLocalGameSettings(settings);
       setError('');
     } catch (cause) {
       setError(errorMessage(cause));
     }
   }, [localGameSettings, localSettingsStore]);
+
+  const updateSelectedGame = useCallback((gameId: string) => {
+    if (gameStartedRef.current) return;
+    const game = findGameRuntime(gameId);
+    if (!game) {
+      setError(`Unknown game: ${gameId}.`);
+      return;
+    }
+    if (allPlayerIDsRef.current.length > game.maxPlayers) {
+      setError(`${game.name} supports at most ${game.maxPlayers} players. Remove extra seats before choosing it.`);
+      return;
+    }
+    const hostSettings = defaultGameSettings(game.settings.host);
+    const localSettings = localSettingsStore.getGameSettings(game.id, game.settings.local);
+    selectedGameIdRef.current = game.id;
+    hostGameSettingsRef.current = hostSettings;
+    setSelectedGameId(game.id);
+    setHostGameSettings(hostSettings);
+    setLocalGameSettings(localSettings);
+    saveHostRoster();
+    pushLobbyRoster();
+    setError('');
+  }, [localSettingsStore, pushLobbyRoster, saveHostRoster]);
 
   const updateGeneralSetting = useCallback((key: keyof GeneralLocalSettings, value: GameSettingValue) => {
     let settings = generalSettings;
@@ -290,8 +322,9 @@ export function App() {
           const newSeatCount = message.tokens.filter((token, index) =>
             !seatByToken.current.has(token) && !currentSeats[index],
           ).length;
-          if (knownSeats.size + newSeatCount > 8) {
-            mesh.send(peerId, { type: 'lobby-error', message: 'A game can have at most 8 player seats.' });
+          const maxPlayers = getGameRuntime(selectedGameIdRef.current).maxPlayers;
+          if (knownSeats.size + newSeatCount > maxPlayers) {
+            mesh.send(peerId, { type: 'lobby-error', message: `This game supports at most ${maxPlayers} player seats.` });
             return;
           }
           const assignedSeats = message.tokens.map((token, index) => {
@@ -352,19 +385,36 @@ export function App() {
     seatByToken.current.clear();
     connectedPeers.current.clear();
     nextSeat.current = 1;
-    const saved = session.getHostSnapshot()?.state as SavedHostData | undefined;
-    if (saved?.engineState && !isCompatibleHighCardState(saved.engineState)) {
+    const snapshot = session.getHostSnapshot();
+    const saved = snapshot?.state as SavedHostData | undefined;
+    const savedGameId = saved?.gameId ?? snapshot?.matchId;
+    const savedGame = savedGameId ? findGameRuntime(savedGameId) : undefined;
+    if (saved?.engineState && (!savedGame || !savedGame.isCompatibleState(saved.engineState))) {
       setHasSavedGame(true);
       setCanResumeSavedGame(false);
       setError('This saved game is from an older version. Start a fresh room to avoid conflicts.');
       setScreen('home');
       return;
     }
+    if (saved?.engineState && savedGame && savedGame.id !== selectedGameIdRef.current) {
+      setError('Resume the saved game with its original game selection, or start a fresh room.');
+      setScreen('home');
+      return;
+    }
     setHasSavedGame(Boolean(saved?.engineState));
     setCanResumeSavedGame(true);
-    const savedGameSettings = resolveGameSettings(highCardGame.settings?.host, saved?.gameSettings);
+    const selected = findGameRuntime(savedGame?.id ?? selectedGameIdRef.current);
+    if (!selected) {
+      setError('The selected game is unavailable. Choose another game and try again.');
+      setScreen('home');
+      return;
+    }
+    selectedGameIdRef.current = selected.id;
+    setSelectedGameId(selected.id);
+    const savedGameSettings = resolveGameSettings(selected.settings.host, saved?.gameSettings);
     hostGameSettingsRef.current = savedGameSettings;
     setHostGameSettings(savedGameSettings);
+    setLocalGameSettings(localSettingsStore.getGameSettings(selected.id, selected.settings.local));
     for (const [token, seat] of Object.entries(saved?.seatByToken ?? {})) {
       seatByToken.current.set(token, seat);
       nextSeat.current = Math.max(nextSeat.current, Number(seat) + 1);
@@ -378,7 +428,7 @@ export function App() {
     setPairingRole('host');
     setScreen(returnScreen ?? 'pairing');
     void launchHost(internetMode, false, returnScreen);
-  }, [internetMode, launchHost, refreshHostRoster, session, updateLocalSeats]);
+  }, [internetMode, launchHost, localSettingsStore, refreshHostRoster, session, updateLocalSeats]);
 
   const startFreshRoom = useCallback(() => {
     if (!window.confirm('Start a fresh room? The saved game and player assignments will be discarded.')) return;
@@ -389,10 +439,10 @@ export function App() {
     seatByPeer.current.clear();
     connectedPeers.current.clear();
     nextSeat.current = 1;
-    hostGameSettingsRef.current = defaultGameSettings(highCardGame.settings?.host);
+    hostGameSettingsRef.current = defaultGameSettings(selectedGame.settings.host);
     setHostGameSettings(hostGameSettingsRef.current);
     beginHost();
-  }, [beginHost, session]);
+  }, [beginHost, selectedGame.settings.host, session]);
 
   const discardRoom = useCallback(() => {
     if (!window.confirm('End this room and discard its saved game? Connected players will be disconnected.')) return;
@@ -406,7 +456,7 @@ export function App() {
     setGameStarted(false);
     setHasSavedGame(false);
     setCanResumeSavedGame(true);
-    hostGameSettingsRef.current = defaultGameSettings(highCardGame.settings?.host);
+    hostGameSettingsRef.current = defaultGameSettings(selectedGame.settings.host);
     setHostGameSettings(hostGameSettingsRef.current);
     updateLocalSeats(['0']);
     setPlayers([{ id: '0', name: 'You', connected: true }]);
@@ -415,7 +465,7 @@ export function App() {
     setPinGateSeatId(null);
     setError('');
     setScreen('home');
-  }, [closeMesh, session, updateLocalSeats]);
+  }, [closeMesh, selectedGame.settings.host, session, updateLocalSeats]);
 
   const configureJoinMesh = useCallback((useInternet: boolean) => {
     const mesh = new PeerMesh({
@@ -429,7 +479,15 @@ export function App() {
         return;
       }
       if (!isLobbyRosterMessage(message)) return;
+      const selected = findGameRuntime(message.gameId);
+      if (!selected) {
+        setError(`The host selected an unsupported game: ${message.gameId}.`);
+        return;
+      }
       allPlayerIDsRef.current = message.playerIDs;
+      selectedGameIdRef.current = selected.id;
+      setSelectedGameId(selected.id);
+      setLocalGameSettings(localSettingsStore.getGameSettings(selected.id, selected.settings.local));
       updateLocalSeats(message.localSeatIDs);
       gameStartedRef.current = message.gameStarted;
       setGameStarted(message.gameStarted);
@@ -442,7 +500,7 @@ export function App() {
       })));
       if (message.gameSettings) {
         try {
-          const settings = resolveGameSettings(highCardGame.settings?.host, message.gameSettings);
+          const settings = resolveGameSettings(selected.settings.host, message.gameSettings);
           hostGameSettingsRef.current = settings;
           setHostGameSettings(settings);
         } catch (cause) {
@@ -466,7 +524,7 @@ export function App() {
       }
       mesh.send(hostPeerId, { type: 'lobby-seats', tokens } satisfies LobbySeatRequest);
     });
-  }, [session, updateLocalSeats]);
+  }, [localSettingsStore, session, updateLocalSeats]);
 
   const beginJoin = useCallback(() => {
     closeMesh();
@@ -517,9 +575,10 @@ export function App() {
           mesh.cancelPeer(payload.peerId);
           throw new Error('That player seat is already connected on another device.');
         }
-        if (!seat && new Set([...localSeatIdsRef.current, ...seatByToken.current.values()]).size >= 8) {
+        const maxPlayers = getGameRuntime(selectedGameIdRef.current).maxPlayers;
+        if (!seat && new Set([...localSeatIdsRef.current, ...seatByToken.current.values()]).size >= maxPlayers) {
           mesh.cancelPeer(payload.peerId);
-          throw new Error('A game can have at most 8 player seats.');
+          throw new Error(`${getGameRuntime(selectedGameIdRef.current).name} supports at most ${maxPlayers} player seats.`);
         }
         const savedGameState = bridgeRef.current?.getRawState() ?? saved?.engineState;
         if (gameStartedRef.current && (!seat || !savedGameState?.ctx.playOrder.includes(seat))) {
@@ -575,8 +634,8 @@ export function App() {
   const addLocalSeat = useCallback(() => {
     if (gameStartedRef.current) return;
     if (pairingRole === 'host') {
-      if (allPlayerIDsRef.current.length >= 8) {
-        setError('A game can have at most 8 player seats.');
+      if (allPlayerIDsRef.current.length >= selectedGame.maxPlayers) {
+        setError(`${selectedGame.name} supports at most ${selectedGame.maxPlayers} player seats.`);
         return;
       }
       const seatId = String(nextSeat.current++);
@@ -587,8 +646,8 @@ export function App() {
       saveHostRoster();
       return;
     }
-    if (allPlayerIDsRef.current.length >= 8 || seatTokensRef.current.length >= 8) {
-      setError('A game can have at most 8 player seats.');
+    if (allPlayerIDsRef.current.length >= selectedGame.maxPlayers || seatTokensRef.current.length >= selectedGame.maxPlayers) {
+      setError(`${selectedGame.name} supports at most ${selectedGame.maxPlayers} player seats.`);
       return;
     }
     const seatIndex = seatTokensRef.current.length;
@@ -601,22 +660,31 @@ export function App() {
       return;
     }
     meshRef.current.send(hostPeerId, { type: 'lobby-seats', tokens: seatTokensRef.current });
-  }, [pairingRole, pushLobbyRoster, refreshHostRoster, saveHostRoster, session, updateLocalSeats]);
+  }, [pairingRole, pushLobbyRoster, refreshHostRoster, saveHostRoster, selectedGame.maxPlayers, selectedGame.name, session, updateLocalSeats]);
 
   const startGame = useCallback(() => {
     try {
-      const saved = session.getHostSnapshot()?.state as SavedHostData | undefined;
+      const snapshot = session.getHostSnapshot();
+      const saved = snapshot?.state as SavedHostData | undefined;
+      const savedGameId = saved?.gameId ?? snapshot?.matchId;
+      if (pairingRole === 'host' && saved?.engineState && savedGameId !== selectedGame.id) {
+        throw new Error('This saved match belongs to a different game. Discard the room before starting another game.');
+      }
+      if (pairingRole === 'host' && saved?.engineState && !selectedGame.isCompatibleState(saved.engineState)) {
+        throw new Error('This saved game is incompatible with the current version. Discard the room and start a fresh game.');
+      }
       const playerOrder = pairingRole === 'host'
         ? saved?.engineState?.ctx.playOrder ?? players.filter((player) => player.connected).map((player) => player.id)
         : allPlayerIDsRef.current.filter((id) => !id.startsWith('pending-'));
-      if (playerOrder.length < 2) throw new Error('Add another player seat before starting.');
+      if (playerOrder.length < selectedGame.minPlayers || playerOrder.length > selectedGame.maxPlayers) {
+        throw new Error(`${selectedGame.name} needs ${selectedGame.minPlayers}–${selectedGame.maxPlayers} players.`);
+      }
       const mesh = meshRef.current;
       if (!mesh) throw new Error('The game transport is unavailable. Reopen the lobby and try again.');
       bridgeRef.current?.stop();
       const firstLocalSeat = localSeatIdsRef.current.find((id) => !id.startsWith('pending-'));
       if (!firstLocalSeat) throw new Error('This device has no assigned player seats yet.');
-      const bridge = new GameBridge({
-        game: highCardGame,
+      const bridge = selectedGame.createBridge({
         transport: mesh,
         numPlayers: playerOrder.length,
         playerID: firstLocalSeat,
@@ -638,9 +706,10 @@ export function App() {
         if (pairingRole === 'host') {
           const priorData = session.getHostSnapshot()?.state as SavedHostData | undefined;
           session.saveHostSnapshot({
-            matchId: 'hotspot-high-card',
+            matchId: selectedGame.id,
             state: {
               ...priorData,
+              gameId: selectedGame.id,
               engineState: bridge.getRawState() ?? undefined,
               seatByToken: Object.fromEntries(seatByToken.current),
               localSeatIds: localSeatIdsRef.current,
@@ -670,7 +739,7 @@ export function App() {
     } catch (cause) {
       setError(errorMessage(cause));
     }
-  }, [pairingRole, pinStore, players, pushLobbyRoster, session]);
+  }, [pairingRole, pinStore, players, pushLobbyRoster, selectedGame, session]);
 
   useEffect(() => {
     if (screen === 'game' && pairingRole === 'host' && gameStartedRef.current && !bridgeRef.current) {
@@ -756,10 +825,16 @@ export function App() {
   }, [screen]);
 
   useEffect(() => {
-    if (screen !== 'game' || pairingRole !== 'host' || gameState?.ctx.phase !== 'reveal') return;
+    if (
+      screen !== 'game' ||
+      pairingRole !== 'host' ||
+      selectedGameId !== defaultGameId ||
+      gameState?.ctx.phase !== 'reveal' ||
+      gameState.ctx.gameover
+    ) return;
     const timer = setTimeout(() => bridgeRef.current?.hostMove('0', 'nextRound'), 2800);
     return () => clearTimeout(timer);
-  }, [gameState?.ctx.phase, pairingRole, screen]);
+  }, [gameState?.ctx.gameover, gameState?.ctx.phase, pairingRole, screen, selectedGameId]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = generalSettings.theme;
@@ -826,13 +901,18 @@ export function App() {
         players={players}
         localSeatIds={localSeatIds}
         protectedSeatIds={protectedSeatIds}
-        gameName="High Card"
-        hostSettingDefinitions={highCardGame.settings?.host ?? []}
+        availableGames={gameCatalog.map(({ id, name }) => ({ id, name }))}
+        selectedGameId={selectedGameId}
+        gameName={selectedGame.name}
+        minPlayers={selectedGame.minPlayers}
+        maxPlayers={selectedGame.maxPlayers}
+        hostSettingDefinitions={selectedGame.settings.host ?? []}
         hostGameSettings={hostGameSettings}
-        localSettingDefinitions={highCardGame.settings?.local ?? []}
+        localSettingDefinitions={selectedGame.settings.local ?? []}
         localGameSettings={localGameSettings}
         generalSettings={generalSettings}
         onHostSettingChange={updateHostGameSetting}
+        onGameChange={updateSelectedGame}
         onLocalSettingChange={updateLocalGameSetting}
         onGeneralSettingChange={updateGeneralSetting}
         onAddPlayer={addPlayerDevice}
@@ -865,14 +945,14 @@ export function App() {
             onBack={() => { setPinGateSeatId(null); setActiveSeatId(null); setScreen('lobby'); }}
           />
         ) : gameState && activeSeatId ? (
-          <HighCardView
-            G={gameState.G as HighCardState & { hands: Record<string, number[] | number> }}
-            ctx={gameState.ctx}
-            playerID={activeSeatId}
-            topology={generalSettings.topology}
-            cardStyle={String(localGameSettings.cardStyle ?? 'classic')}
-            onPlay={() => bridgeRef.current?.move('playCard')}
-          />
+          selectedGame.renderView({
+            G: gameState.G,
+            ctx: gameState.ctx,
+            playerID: activeSeatId,
+            topology: generalSettings.topology,
+            localSettings: localGameSettings,
+            move: (name, ...args) => bridgeRef.current?.move(name, ...args),
+          })
         ) : (
           <p class="muted">Getting the game ready…</p>
         )}
@@ -891,7 +971,7 @@ export function App() {
       <header class="room-header">
         <div class="room-brand">
           <span aria-hidden="true">🎉</span>
-          <div><strong>Party Games</strong><small>High Card · {pairingRole === 'host' ? 'Host room' : 'Joining'}</small></div>
+          <div><strong>Party Games</strong><small>{selectedGame.name} · {pairingRole === 'host' ? 'Host room' : 'Joining'}</small></div>
         </div>
         <button class="text-button room-leave-button" onClick={leaveRoom}>Leave room</button>
       </header>
@@ -915,13 +995,14 @@ function isLobbySeatRequest(value: unknown): value is LobbySeatRequest {
     value.type === 'lobby-seats' &&
     Array.isArray(value.tokens) &&
     value.tokens.length > 0 &&
-    value.tokens.length <= 8 &&
+    value.tokens.length <= MAX_PLAYER_SEATS &&
     value.tokens.every((token) => typeof token === 'string' && token.length > 0);
 }
 
 function isLobbyRosterMessage(value: unknown): value is LobbyRosterMessage {
   return isRecord(value) &&
     value.type === 'lobby-roster' &&
+    typeof value.gameId === 'string' &&
     typeof value.gameStarted === 'boolean' &&
     Array.isArray(value.playerIDs) &&
     value.playerIDs.every((id) => typeof id === 'string') &&
@@ -942,48 +1023,9 @@ function isGameSettings(value: unknown): value is Record<string, GameSettingValu
     );
 }
 
-function isCompatibleHighCardState(value: unknown): value is EngineState<HighCardState> {
-  if (!isRecord(value) || !isRecord(value.G) || !isRecord(value.ctx)) return false;
-  const game = value.G;
-  const context = value.ctx;
-  const playOrder = context.playOrder;
-  const hands = game.hands;
-  const played = game.played;
-  const scores = game.scores;
-  if (
-    !Array.isArray(playOrder) ||
-    !playOrder.every((id) => typeof id === 'string') ||
-    !isRecord(hands) ||
-    !isRecord(played) ||
-    !isRecord(scores) ||
-    !Array.isArray(game.roundWinners) ||
-    !game.roundWinners.every((id) => typeof id === 'string') ||
-    !Array.isArray(game.matchWinners) ||
-    !game.matchWinners.every((id) => typeof id === 'string')
-  ) return false;
-  const rounds = game.totalRounds;
-  const round = game.round;
-  return value.revision !== undefined &&
-    typeof value.revision === 'number' &&
-    (context.phase === 'play' || context.phase === 'reveal') &&
-    typeof rounds === 'number' &&
-    [3, 5, 7, 13].includes(rounds) &&
-    typeof round === 'number' &&
-    Number.isInteger(round) &&
-    round >= 1 &&
-    round <= rounds &&
-    playOrder.length >= 2 &&
-    playOrder.every((id) =>
-      Array.isArray(hands[id]) &&
-      Object.hasOwn(played, id) &&
-      (played[id] === null || typeof played[id] === 'number') &&
-      typeof scores[id] === 'number',
-    );
-}
-
 function getRosterPlayerIDs(
   gameStarted: boolean,
-  state: EngineState<HighCardState> | null,
+  state: EngineState<unknown> | null,
   fallback: string[],
 ): string[] {
   return gameStarted && state ? state.ctx.playOrder : fallback;

@@ -4,6 +4,8 @@ An offline-first, static Preact PWA for nearby multiplayer party games. Pair pho
 
 The reusable, client-authoritative state engine is in `src/engine/GameEngine.ts`; game definitions provide setup, moves, phases, turn order, end conditions, and per-player views. A device starts with one seat and can add more in the lobby; seats on that device appear as switchable game tabs. Optional salted-hash PIN gates reduce accidental peeking during pass-and-play. Since game state runs entirely on user devices, PINs are a casual privacy barrier, not protection against someone inspecting or modifying that device.
 
+The lobby currently offers High Card, Imposter Word, Bluff, and Four-Color Shed (an original UNO-style game). The host selects the game before starting; player counts and host settings are checked for that game. The saved [game plans](./docs/game-plans/README.md) include these games plus Texas Hold'em and 28 Card Game, which are not implemented yet.
+
 ## Game and device settings
 
 Game definitions can declare `settings.host` and `settings.local` in `src/engine/types.ts`. Host settings are editable in the lobby, shared with the room, and passed to `setup` as `settings`; local game settings and general device preferences are stored only on that device. Setting definitions support toggles, selects, and bounded numeric values. High Card uses a host setting for match length and a local setting for card contrast.

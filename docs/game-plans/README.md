@@ -2,6 +2,12 @@
 
 These are Copilot-ready plans for adding the requested games to Party Games. They account for the current host-authoritative engine, per-player views, local pass-and-play seats, room settings, and saved-room recovery.
 
+## Status
+
+Implemented: [Imposter Word Game](./imposter-word-game.md), [Bluff](./bluff.md), and the [UNO-style shedding game](./uno.md).
+
+Planned only: [Texas Hold'em Poker](./hold-em-poker.md) and [28 Card Game](./28-card-game.md).
+
 ## Recommended implementation order
 
 1. [Imposter Word Game](./imposter-word-game.md) — best first addition: short social rounds, low rules overhead, and a good fit for a phone-hosted group.

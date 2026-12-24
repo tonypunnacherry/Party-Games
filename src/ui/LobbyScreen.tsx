@@ -12,13 +12,18 @@ interface LobbyScreenProps {
   players: LobbyPlayer[];
   localSeatIds: string[];
   protectedSeatIds: string[];
+  availableGames: Array<{ id: string; name: string }>;
+  selectedGameId: string;
   gameName: string;
+  minPlayers: number;
+  maxPlayers: number;
   hostSettingDefinitions: GameSettingDefinition[];
   hostGameSettings: Record<string, GameSettingValue>;
   localSettingDefinitions: GameSettingDefinition[];
   localGameSettings: Record<string, GameSettingValue>;
   generalSettings: GeneralLocalSettings;
   onHostSettingChange: (key: string, value: GameSettingValue) => void;
+  onGameChange: (gameId: string) => void;
   onLocalSettingChange: (key: string, value: GameSettingValue) => void;
   onGeneralSettingChange: (key: keyof GeneralLocalSettings, value: GameSettingValue) => void;
   onAddPlayer: () => void;
@@ -37,13 +42,18 @@ export function LobbyScreen({
   players,
   localSeatIds,
   protectedSeatIds,
+  availableGames,
+  selectedGameId,
   gameName,
+  minPlayers,
+  maxPlayers,
   hostSettingDefinitions,
   hostGameSettings,
   localSettingDefinitions,
   localGameSettings,
   generalSettings,
   onHostSettingChange,
+  onGameChange,
   onLocalSettingChange,
   onGeneralSettingChange,
   onAddPlayer,
@@ -58,13 +68,20 @@ export function LobbyScreen({
   error,
 }: LobbyScreenProps) {
   const connectedCount = players.filter((player) => player.connected).length;
-  const canStart = connectedCount >= 2;
+  const canStart = canJoinGame || (connectedCount >= minPlayers && connectedCount <= maxPlayers);
 
   return (
     <section class="lobby-screen">
       <p class="eyebrow">{isHost ? 'YOUR ROOM' : 'YOU’RE IN'}</p>
       <h1>Party room</h1>
-      <p class="muted">High Card · 2–8 players</p>
+      {isHost && canAddSeats ? (
+        <label class="game-picker setting-row">
+          <span class="setting-copy"><strong>Choose a game</strong><small>Players can join before you start.</small></span>
+          <select value={selectedGameId} onChange={(event) => onGameChange(event.currentTarget.value)}>
+            {availableGames.map((game) => <option value={game.id} key={game.id}>{game.name}</option>)}
+          </select>
+        </label>
+      ) : <p class="muted">{gameName} · {minPlayers}–{maxPlayers} players</p>}
       {error && <p class="error-message" role="alert">{error}</p>}
       <section class="lobby-status" aria-live="polite">
         {isHost ? (
@@ -72,7 +89,7 @@ export function LobbyScreen({
             <strong>{connectedCount} {connectedCount === 1 ? 'player' : 'players'} connected</strong>
             <p>{canStart
               ? 'You have enough players. Start whenever you’re ready.'
-              : 'Invite at least one friend. Their status will appear here when they join.'}</p>
+              : `This game needs ${minPlayers}–${maxPlayers} players. Invite friends and their status will appear here.`}</p>
           </>
         ) : (
           <>
@@ -113,7 +130,7 @@ export function LobbyScreen({
             <button class="button button-primary start-button" onClick={onStart} disabled={!canStart}>
               {canJoinGame ? 'Resume game' : 'Start game'}
             </button>
-            {!canStart && <p class="start-hint">You can start once at least 2 players are connected.</p>}
+            {!canStart && <p class="start-hint">This game needs {minPlayers}–{maxPlayers} connected players to start.</p>}
           </>
         )
         : canJoinGame

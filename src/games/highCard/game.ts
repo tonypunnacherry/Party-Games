@@ -16,7 +16,7 @@ const maxRounds = 13;
 
 export const highCardGame: GameDefinition<HighCardState> = {
   id: 'hotspot-high-card',
-  name: 'hotspot-high-card',
+  name: 'High Card',
   minPlayers: 2,
   maxPlayers: 8,
   startingPhase: 'play',
