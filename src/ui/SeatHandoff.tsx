@@ -42,7 +42,10 @@ export function SeatHandoff({ seatName, onReveal }: SeatHandoffProps) {
         class={`button button-primary hold-to-reveal ${holding ? 'is-holding' : ''}`}
         type="button"
         aria-label={`Press and hold to reveal ${seatName}`}
-        onPointerDown={(event) => startHold(event.button > 0)}
+        onPointerDown={(event) => {
+          event.preventDefault();
+          startHold(event.button > 0);
+        }}
         onPointerUp={cancelHold}
         onPointerLeave={cancelHold}
         onPointerCancel={cancelHold}

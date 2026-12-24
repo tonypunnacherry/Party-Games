@@ -143,7 +143,7 @@ export function BluffView({
                 </button>
               )}
             >
-              {ownCards.map((card) => {
+              {ownCards.map((card, index) => {
                 const selected = selectedCardIDs.includes(card.id);
                 return (
                   <CardHandCard
@@ -151,6 +151,7 @@ export function BluffView({
                     key={card.id}
                     cardId={card.id}
                     label={cardLabel(card)}
+                    dealIndex={index}
                     selected={selected}
                     disabled={!canLay}
                     onClick={() => setSelectedCardIDs((current) =>

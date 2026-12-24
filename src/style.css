@@ -427,6 +427,8 @@ h1 {
   background: var(--paper);
   text-align: center;
 }
+.seat-handoff, .seat-handoff * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.seat-handoff .hold-to-reveal { touch-action: none; -webkit-user-drag: none; }
 .seat-reveal-gate, .seat-handoff, .turn-feedback { animation: handoff-enter .3s ease-out both; }
 .pin-gate .pin-icon { margin-bottom: 15px; font-size: 40px; }
 .pin-gate h1 { font-size: 34px; }
@@ -545,14 +547,14 @@ h1 {
 .card-table-surface { min-height: 310px; flex: 1; margin: 0; padding: 22px; }
 .game-table > .card-pile-anchor { position: absolute; z-index: 2; display: grid; justify-items: center; gap: 5px; transform: translate(-50%, -50%); }
 .card-pile-cards { position: relative; width: 76px; height: 108px; }
-.card-pile-top { position: absolute; inset: 0; display: grid; width: 76px; height: 108px; place-items: center; overflow: hidden; border: 3px solid #f4eddd; border-radius: 13px; color: #f8f3e7; background: repeating-linear-gradient(45deg, #263c70, #263c70 5px, #354f87 5px, #354f87 10px); box-shadow: 0 5px 12px #031b1480; animation: card-drop .28s ease-out both; }
+.card-pile-top { position: absolute; inset: 0; display: grid; width: 76px; height: 108px; place-items: center; overflow: hidden; border: 3px solid #f4eddd; border-radius: 13px; color: #f8f3e7; background: repeating-linear-gradient(45deg, #263c70, #263c70 5px, #354f87 5px, #354f87 10px); box-shadow: 0 5px 12px #031b1480; animation: card-place .38s cubic-bezier(.18,.75,.32,1.25) both; }
 .card-pile-button { padding: 0; font: inherit; cursor: pointer; }
 .card-pile-button:disabled { cursor: not-allowed; }
-.card-pile-shadow { position: absolute; inset: 0; border: 3px solid #f4eddd; border-radius: 13px; background: repeating-linear-gradient(45deg, #263c70, #263c70 5px, #354f87 5px, #354f87 10px); box-shadow: 0 4px 9px #031b1480; }
+.card-pile-shadow { position: absolute; inset: 0; border: 3px solid #f4eddd; border-radius: 13px; background: repeating-linear-gradient(45deg, #263c70, #263c70 5px, #354f87 5px, #354f87 10px); box-shadow: 0 4px 9px #031b1480; animation: pile-stack .3s ease-out both; }
 .card-pile-shadow-front { transform: translate(-5px, 4px) rotate(-5deg); }
 .card-pile-shadow-back { transform: translate(5px, 7px) rotate(5deg); }
 .card-pile-name { color: #f6eddc; font-size: 11px; font-weight: 800; text-align: center; text-shadow: 0 1px 3px #0008; }
-.card-pile-count { position: absolute; top: -8px; right: -10px; min-width: 24px; padding: 4px 6px; border: 1px solid #fff8; border-radius: 99px; color: #fff; background: #0a362a; font-size: 10px; font-weight: 900; text-align: center; }
+.card-pile-count { position: absolute; top: -8px; right: -10px; min-width: 24px; padding: 4px 6px; border: 1px solid #fff8; border-radius: 99px; color: #fff; background: #0a362a; font-size: 10px; font-weight: 900; text-align: center; animation: pile-count-pop .24s ease-out both; }
 .card-pile-empty-face { color: #eee5d3; font-size: 11px; }
 .card-back-face, .bluff-pile-face, .uno-pile-back { display: grid; width: 100%; height: 100%; place-items: center; color: #f8f3e7; font-size: 34px; }
 .card-game-layout.is-dragging-card .card-pile-anchor.is-drop-target .card-pile-top { outline: 2px dashed #f1d77d; outline-offset: 3px; }
@@ -560,13 +562,13 @@ h1 {
 .card-hand-dock { position: sticky; z-index: 5; bottom: 0; flex: none; margin-top: auto; padding: 10px 0 max(10px, env(safe-area-inset-bottom)); border: 1px solid var(--line); border-radius: 19px; background: var(--paper); box-shadow: 0 -7px 22px #15110d20; }
 .card-hand-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 0 16px; color: var(--ink); font-size: 12px; }
 .card-hand-heading span { color: var(--muted); font-size: 11px; }
-.card-hand-track { display: flex; min-height: 122px; align-items: flex-end; justify-content: flex-start; overflow-x: auto; overscroll-behavior-x: contain; padding: 14px 18px 16px; scrollbar-width: thin; scroll-snap-type: x proximity; touch-action: pan-x; -webkit-overflow-scrolling: touch; }
-.card-hand-track > * { flex: 0 0 auto; margin-left: -13px; scroll-snap-align: center; }
-.card-hand-track > :first-child { margin-left: 0; }
-.card-hand-card { position: relative; padding: 4px; border: 0; border-radius: 13px; color: inherit; background: transparent; cursor: pointer; transition: transform .18s ease, box-shadow .18s ease; }
+.card-hand-track { display: flex; min-height: 122px; align-items: flex-end; justify-content: flex-start; gap: 7px; overflow-x: auto; overscroll-behavior-x: contain; padding: 14px 18px 16px; scrollbar-width: thin; scroll-padding-inline: 18px; scroll-behavior: smooth; scroll-snap-type: x proximity; touch-action: pan-x; -webkit-overflow-scrolling: touch; }
+.card-hand-track > * { flex: 0 0 auto; scroll-snap-align: center; }
+.card-hand-card { position: relative; padding: 4px; border: 0; border-radius: 13px; color: inherit; background: transparent; cursor: pointer; animation: card-hand-arrive .32s ease-out both; transition: transform .24s cubic-bezier(.2,.8,.2,1), box-shadow .24s ease; }
 .card-hand-card[draggable='true'] { cursor: grab; }
 .card-hand-card[draggable='true']:active { cursor: grabbing; }
 .card-hand-card:hover:not(:disabled) { z-index: 2; transform: translateY(-7px); }
+.card-hand-card:active:not(:disabled) { transform: translateY(-9px) scale(.98); }
 .card-hand-card:focus-visible { z-index: 3; outline: 3px solid #f1d77d; outline-offset: 2px; }
 .card-hand-card.is-selected { z-index: 2; transform: translateY(-12px); box-shadow: 0 0 0 2px #f1d77d; }
 .card-hand-card:disabled { cursor: default; }
@@ -657,9 +659,12 @@ h1 {
 .vote-progress { color: #eee5d3; font-size: 12px; font-weight: 700; }
 .game-table .button:not(:disabled) { box-shadow: 0 4px 10px #052d2240; }
 @keyframes card-deal { from { opacity: 0; transform: translateY(12px) rotate(-4deg) scale(.93); } to { opacity: 1; transform: translateY(0) rotate(0) scale(1); } }
-@keyframes card-drop { from { opacity: .45; transform: translateY(-14px) rotate(-8deg) scale(.94); } to { opacity: 1; transform: translateY(0) rotate(0) scale(1); } }
+@keyframes card-hand-arrive { from { opacity: 0; translate: 0 12px; filter: brightness(1.25); } to { opacity: 1; translate: 0 0; filter: none; } }
+@keyframes card-place { 0% { opacity: .4; transform: translateY(-22px) rotate(10deg) scale(.9); } 72% { transform: translateY(2px) rotate(-2deg) scale(1.02); } 100% { opacity: 1; transform: translateY(0) rotate(0) scale(1); } }
+@keyframes pile-stack { from { opacity: .5; scale: .88; } to { opacity: 1; scale: 1; } }
+@keyframes pile-count-pop { from { opacity: .5; scale: .65; } to { opacity: 1; scale: 1; } }
 @keyframes pile-ready { to { box-shadow: 0 0 0 6px #f1d77d75, 0 5px 12px #031b1480; } }
-[data-reduce-motion='true'] .playing-card, [data-reduce-motion='true'] .card-pile-top { animation: none; }
+[data-reduce-motion='true'] .playing-card, [data-reduce-motion='true'] .card-pile-top, [data-reduce-motion='true'] .card-pile-shadow, [data-reduce-motion='true'] .card-pile-count, [data-reduce-motion='true'] .card-hand-card { animation: none; }
 @media (max-width: 420px) {
   .game-table { border-width: 7px; border-radius: 28px; }
   .game-table::before { inset: 5px; border-radius: 20px; }

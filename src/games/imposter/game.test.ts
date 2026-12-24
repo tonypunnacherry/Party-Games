@@ -11,16 +11,11 @@ function acknowledgeAll(engine: GameEngine<ImposterState>) {
   for (const id of engine.getState().ctx.playOrder) {
     engine.dispatch(id, 'revealReady');
   }
-}
-
-function giveClues(engine: GameEngine<ImposterState>, prefix = 'clue') {
-  for (const id of engine.getState().ctx.playOrder) {
-    engine.dispatch(id, 'submitClue', [`${prefix}-${id}`]);
-  }
+  expect(engine.getState().ctx.phase).toBe('clue');
 }
 
 function startVote(engine: GameEngine<ImposterState>) {
-  engine.dispatch(engine.getState().ctx.currentPlayer, 'startVote');
+  engine.dispatch(engine.getState().ctx.playOrder[0], 'startVote');
 }
 
 describe('Imposter Word', () => {
@@ -49,22 +44,19 @@ describe('Imposter Word', () => {
     expect(new Set(imposterSeats).size).toBe(2);
   });
 
-  it('allows multiple clue rounds with the same word and roles before one final vote', () => {
+  it('allows open discussion and optional typed clues before the host chooses to vote', () => {
     const engine = engineFor();
     const firstGame = engine.getState().G;
     acknowledgeAll(engine);
-    expect(engine.getState().ctx.phase).toBe('clue');
-    giveClues(engine, 'first');
-    expect(engine.getState().ctx.phase).toBe('clueEnd');
-    engine.dispatch(engine.getState().ctx.currentPlayer, 'nextClueRound');
-    expect(engine.getState().ctx.phase).toBe('clue');
-    expect(engine.getState().G.clueRound).toBe(2);
+    expect(engine.getState().G.clueRound).toBe(1);
     expect(engine.getState().G.secretWord).toBe(firstGame.secretWord);
     expect(engine.getState().G.imposters).toEqual(firstGame.imposters);
-    giveClues(engine, 'second');
-    expect(engine.getState().G.clueHistory).toEqual([
-      { '0': 'first-0', '1': 'first-1', '2': 'first-2', '3': 'first-3' },
-    ]);
+
+    engine.dispatch('2', 'submitClue', ['a typed clue']);
+    expect(engine.getState().ctx.phase).toBe('clue');
+    expect(engine.getState().G.clues).toEqual({ '2': 'a typed clue' });
+    expect(engine.getPlayerView('2').G).toMatchObject({ revealedImposters: null, revealedSecretWord: null });
+    expect(() => engine.dispatch('2', 'submitClue', ['another clue'])).toThrow();
 
     startVote(engine);
     const imposterID = firstGame.imposters[0];
@@ -83,7 +75,6 @@ describe('Imposter Word', () => {
   it('treats a tied or tied-for-top vote as no elimination and awards the group', () => {
     const engine = engineFor();
     acknowledgeAll(engine);
-    giveClues(engine);
     startVote(engine);
     const votes: Record<string, string> = { '0': '1', '1': '0', '2': '1', '3': '0' };
     for (const id of engine.getState().ctx.playOrder) engine.dispatch(id, 'castVote', [votes[id]]);
@@ -96,7 +87,6 @@ describe('Imposter Word', () => {
   it('requires a majority rather than a unique plurality to identify an imposter', () => {
     const engine = new GameEngine(imposterGame, 5, undefined, () => 0.25, { imposters: 1 });
     acknowledgeAll(engine);
-    giveClues(engine);
     startVote(engine);
     const [target, ...voters] = engine.getState().ctx.playOrder;
     const votes: Record<string, string> = {
@@ -117,7 +107,6 @@ describe('Imposter Word', () => {
   it('awards the group when the identified player is not the imposter', () => {
     const engine = engineFor();
     acknowledgeAll(engine);
-    giveClues(engine);
     startVote(engine);
     const target = engine.getState().ctx.playOrder.find((id) => !engine.getState().G.imposters.includes(id))!;
     const voters = engine.getState().ctx.playOrder.filter((id) => id !== target);
@@ -133,44 +122,51 @@ describe('Imposter Word', () => {
   });
 
   it('rejects invalid clues, duplicate votes, self-votes, and bad guesses', () => {
-    const engine = engineFor({ clueMode: 'typed' });
+    const engine = engineFor();
     acknowledgeAll(engine);
     expect(() => engine.dispatch('0', 'submitClue', [''])).toThrow();
     engine.dispatch('0', 'submitClue', ['alpha']);
     expect(() => engine.dispatch('0', 'submitClue', ['beta'])).toThrow();
-    for (const id of ['1', '2', '3']) engine.dispatch(id, 'submitClue', [`clue-${id}`]);
     expect(() => engine.dispatch('0', 'castVote', ['0'])).toThrow();
     startVote(engine);
     engine.dispatch('0', 'castVote', ['1']);
     expect(() => engine.dispatch('0', 'castVote', ['2'])).toThrow();
   });
 
-  it('lets in-person groups record spoken clues without typing them', () => {
+  it('does not require spoken clue confirmations and can reveal the imposter at the host’s choice', () => {
     const engine = engineFor();
     acknowledgeAll(engine);
-    for (const id of engine.getState().ctx.playOrder) engine.dispatch(id, 'submitClue', ['']);
-    expect(engine.getState().ctx.phase).toBe('clueEnd');
-    expect(Object.values(engine.getState().G.clues)).toEqual(['', '', '', '']);
-
-    const typed = engineFor({ clueMode: 'typed' });
-    acknowledgeAll(typed);
-    expect(() => typed.dispatch('0', 'submitClue', [''])).toThrow();
+    expect(engine.getState().G.clues).toEqual({});
+    engine.dispatch('0', 'revealImposter');
+    expect(engine.getState().ctx.phase).toBe('result');
+    expect(engine.getState().G.revealedEarly).toBe(true);
+    const view = engine.getPlayerView('0').G as ImposterPlayerView;
+    expect(view.revealedImposters).toEqual(engine.getState().G.imposters);
+    expect(view.revealedSecretWord).toBe(engine.getState().G.secretWord);
   });
 
-  it('can turn off clue tracking and voting for word distribution only', () => {
-    const engine = engineFor({ trackClues: false, voting: false });
+  it('keeps vote optional and lets the host deal a new word without voting', () => {
+    const engine = engineFor();
     acknowledgeAll(engine);
-    expect(engine.getState().ctx.phase).toBe('clueEnd');
-    expect(() => engine.dispatch('0', 'startVote')).toThrow();
-    engine.dispatch(engine.getState().ctx.currentPlayer, 'nextGame');
+    expect(engine.getState().ctx.phase).toBe('clue');
+    engine.dispatch('0', 'nextGame');
     expect(engine.getState().ctx.phase).toBe('reveal');
     expect(engine.getState().G.gameNumber).toBe(2);
+  });
+
+  it('keeps host controls available during open discussion and rejects them from other seats', () => {
+    const engine = engineFor();
+    acknowledgeAll(engine);
+    engine.dispatch('2', 'submitClue', ['optional clue']);
+    expect(() => engine.dispatch('1', 'revealImposter')).toThrow();
+    expect(engine.getState().ctx.phase).toBe('clue');
+    engine.dispatch('0', 'startVote');
+    expect(engine.getState().ctx.phase).toBe('vote');
   });
 
   it('allows a new game after a voted game while keeping cumulative scores', () => {
     const engine = engineFor();
     acknowledgeAll(engine);
-    giveClues(engine);
     startVote(engine);
     const target = engine.getState().ctx.playOrder.find((id) =>
       !engine.getState().G.imposters.includes(id),

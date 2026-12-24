@@ -83,6 +83,7 @@ export function UnoView({ G, ctx, playerID, playerNames, topology, onMove }: Uno
               <CardPile
                 label="Discard pile"
                 count={G.discardPileCount}
+                animationKey={G.topCard?.id ?? 'empty'}
                 position={{ x: 75, y: 48 }}
                 topCard={G.topCard
                   ? <UnoCardFace card={G.topCard} className="uno-discard" />
@@ -138,12 +139,13 @@ export function UnoView({ G, ctx, playerID, playerNames, topology, onMove }: Uno
             </CardTableSurface>
 
             <CardHand label="Your hand" count={hand.length} className="uno-card-hand">
-            {hand.map((card) => (
+            {hand.map((card, index) => (
               <CardHandCard
                 className={`uno-card uno-card-${card.color} ${playable(card) ? 'is-playable' : ''}`}
                 key={card.id}
                 cardId={card.id}
                 label={`${colorName(card)} ${cardText(card)}`}
+                dealIndex={index}
                 disabled={!playable(card)}
                 onClick={() => {
                   if (card.color !== 'wild') {

@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { createContext } from 'preact';
-import { useContext, useState } from 'preact/hooks';
+import { useContext, useRef, useState } from 'preact/hooks';
 
 export interface CardPosition {
   x: number;
@@ -52,6 +52,7 @@ interface CardPileProps {
   label: string;
   count: number;
   position: CardPosition;
+  animationKey?: string | number;
   topCard?: ComponentChildren;
   cardBack?: ComponentChildren;
   onClick?: () => void;
@@ -64,6 +65,7 @@ export function CardPile({
   label,
   count,
   position,
+  animationKey,
   topCard,
   cardBack,
   onClick,
@@ -99,12 +101,12 @@ export function CardPile({
       }}
     >
       <div class="card-pile-cards">
-        {count > 2 && <span class="card-pile-shadow card-pile-shadow-back" aria-hidden="true" />}
-        {count > 1 && <span class="card-pile-shadow card-pile-shadow-front" aria-hidden="true" />}
+        {count > 2 && <span key={`${count}-back`} class="card-pile-shadow card-pile-shadow-back" aria-hidden="true" />}
+        {count > 1 && <span key={`${count}-front`} class="card-pile-shadow card-pile-shadow-front" aria-hidden="true" />}
         {onClick ? (
           <button
             type="button"
-            key={count}
+            key={animationKey ?? count}
             class="card-pile-top card-pile-button"
             aria-label={pileLabel}
             disabled={disabled || (count === 0 && !allowEmptyClick)}
@@ -113,13 +115,13 @@ export function CardPile({
             {cardFace}
           </button>
         ) : (
-          <div key={count} class="card-pile-top" role="img" aria-label={pileLabel}>
+          <div key={animationKey ?? count} class="card-pile-top" role="img" aria-label={pileLabel}>
             {cardFace}
           </div>
         )}
       </div>
       <span class="card-pile-name">{label}</span>
-      <span class="card-pile-count" aria-hidden="true">{count}</span>
+      <span key={count} class="card-pile-count" aria-hidden="true">{count}</span>
     </div>
   );
 }
@@ -131,6 +133,7 @@ interface CardHandCardProps {
   selected?: boolean;
   disabled?: boolean;
   className?: string;
+  dealIndex?: number;
   onClick?: () => void;
 }
 
@@ -141,13 +144,16 @@ export function CardHandCard({
   selected,
   disabled = false,
   className = '',
+  dealIndex = 0,
   onClick,
 }: CardHandCardProps) {
   const { setDraggedCardId } = useCardDragState();
+  const initialAnimationDelay = useRef(`${Math.min(dealIndex * 20, 280)}ms`);
   return (
     <button
       type="button"
       class={`card-hand-card ${selected ? 'is-selected' : ''} ${className}`}
+      style={{ animationDelay: initialAnimationDelay.current }}
       aria-label={label}
       aria-pressed={selected}
       draggable={!disabled}

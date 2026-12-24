@@ -69,4 +69,25 @@ describe('shared card table components', () => {
     expect(onDraw).toHaveBeenCalledOnce();
     expect(screen.getByLabelText('4 points')).toBeTruthy();
   });
+
+  it('restarts the pile placement animation when a new top card arrives', () => {
+    const table = (animationKey: string) => (
+      <CardGameLayout>
+        <CardTableSurface label="Animated table">
+          <CardPile
+            label="Discard pile"
+            count={3}
+            animationKey={animationKey}
+            position={{ x: 50, y: 50 }}
+          />
+        </CardTableSurface>
+      </CardGameLayout>
+    );
+    const { rerender } = render(table('card-one'));
+    const firstTopCard = screen.getByRole('img', { name: 'Discard pile, 3 cards' });
+
+    rerender(table('card-two'));
+
+    expect(screen.getByRole('img', { name: 'Discard pile, 3 cards' })).not.toBe(firstTopCard);
+  });
 });

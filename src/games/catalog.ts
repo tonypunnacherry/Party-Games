@@ -154,6 +154,7 @@ function isCompatibleImposterState(value: unknown): value is EngineState<Imposte
       game.transition !== 'vote' &&
       game.transition !== 'guess' &&
       game.transition !== 'result') ||
+    (game.revealedEarly !== undefined && typeof game.revealedEarly !== 'boolean') ||
     !Array.isArray(game.imposters) ||
     game.imposters.length !== game.imposterCount ||
     !game.imposters.every((id) => typeof id === 'string' && players.includes(id)) ||

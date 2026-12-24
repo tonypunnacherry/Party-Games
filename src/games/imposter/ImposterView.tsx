@@ -15,7 +15,9 @@ export interface ImposterViewProps {
 export function ImposterView({ G, ctx, playerID, playerNames, topology, onMove }: ImposterViewProps) {
   const playerName = (id: string) => playerDisplayName(playerNames, id);
   const isActive = ctx.currentPlayer === playerID;
+  const isHost = ctx.playOrder[0] === playerID;
   const acknowledged = G.acknowledged[playerID];
+  const [sharingClue, setSharingClue] = useState(false);
 
   return (
     <section class="game-board" aria-label="Imposter Word game">
@@ -68,29 +70,47 @@ export function ImposterView({ G, ctx, playerID, playerNames, topology, onMove }
 
       {ctx.phase === 'clue' && (
         <div class="play-area game-table imposter-stage">
-          <p class="eyebrow">CLUE ROUND {G.clueRound} · {Object.keys(G.clues).length + 1} OF {ctx.numPlayers}</p>
-          <h2>{isActive ? 'Your turn to clue' : `Listening to ${playerName(ctx.currentPlayer)}`}</h2>
+          <p class="eyebrow">CLUE ROUND {G.clueRound} · OPEN DISCUSSION</p>
+          <h2>Discuss clues freely</h2>
           <p class="turn-message">
-            {isActive
-              ? G.clueMode === 'spoken'
-                ? 'Say one short clue out loud. Keep it subtle, then tap Clue given.'
-                : 'Type one short clue for the group.'
-              : 'Listen to the clue, then discuss as a group.'}
+            Say clues aloud as often as you like. No turn declarations are needed.
+            You can optionally share one typed clue here.
           </p>
-          {isActive && (G.clueMode === 'spoken'
-            ? <button class="button button-primary" onClick={() => onMove('submitClue', '')}>I gave my clue</button>
-            : <ClueForm onSubmit={(clue) => onMove('submitClue', clue)} />)}
-          <ol class="imposter-clue-list" aria-label="Clue round progress">
-            {ctx.playOrder.map((id) => (
-              <li class={G.clues[id] !== undefined ? 'done' : id === ctx.currentPlayer ? 'active' : ''} key={id}>
-                <span>{G.clues[id] !== undefined ? '✓' : id === ctx.currentPlayer ? '•' : '○'}</span>
-                <strong>{id === playerID ? 'You' : playerName(id)}</strong>
-                <small>{G.clues[id] !== undefined
-                  ? G.clueMode === 'spoken' ? 'Clue given' : G.clues[id]
-                  : id === ctx.currentPlayer ? 'Speaking now' : 'Up next'}</small>
-              </li>
-            ))}
-          </ol>
+          <PrivateWordReminder
+            key={playerID}
+            category={G.category}
+            ownRole={G.ownRole}
+            secretWord={G.ownSecretWord}
+          />
+          {G.clues[playerID] !== undefined ? (
+            <p>Your typed clue: <strong>{G.clues[playerID]}</strong></p>
+          ) : sharingClue ? (
+            <ClueForm
+              onSubmit={(clue) => {
+                onMove('submitClue', clue);
+                setSharingClue(false);
+              }}
+            />
+          ) : (
+            <button class="button" onClick={() => setSharingClue(true)}>Share clue by typing</button>
+          )}
+          {Object.keys(G.clues).length > 0 && (
+            <ol class="imposter-clue-list" aria-label="Typed clues shared">
+              {ctx.playOrder.filter((id) => G.clues[id] !== undefined).map((id) => (
+                <li class="done" key={id}>
+                  <strong>{id === playerID ? 'You' : playerName(id)}</strong>
+                  <small>{G.clues[id]}</small>
+                </li>
+              ))}
+            </ol>
+          )}
+          {isHost && (
+            <div class="choice-grid">
+              <button class="button" onClick={() => onMove('revealImposter')}>Reveal imposter</button>
+              <button class="button button-primary" onClick={() => onMove('startVote')}>Vote</button>
+              <button class="button button-secondary" onClick={() => onMove('nextGame')}>Next word</button>
+            </div>
+          )}
         </div>
       )}
 
@@ -164,7 +184,9 @@ export function ImposterView({ G, ctx, playerID, playerNames, topology, onMove }
       {ctx.phase === 'result' && (
         <div class="play-area game-table imposter-stage">
           <p class="eyebrow">GAME {G.gameNumber} RESULT</p>
-          {G.tieVote
+          {G.revealedEarly
+            ? <h2>The imposter is revealed.</h2>
+            : G.tieVote
             ? <h2>No majority — no elimination.</h2>
             : G.guessCorrect !== null
               ? <h2>{G.guessCorrect ? 'The imposter wins!' : 'The crew wins!'}</h2>
@@ -177,6 +199,15 @@ export function ImposterView({ G, ctx, playerID, playerNames, topology, onMove }
           {G.identifiedPlayer && (
             <p>{G.tieVote ? 'No unique vote' : `${playerName(G.identifiedPlayer)} was identified.`}</p>
           )}
+          {G.revealedImposters && (
+            <>
+              <p>
+                Imposter{G.revealedImposters.length === 1 ? '' : 's'}:{' '}
+                {G.revealedImposters.map(playerName).join(', ')}
+              </p>
+              <p>The word was <strong>{G.category}: {G.revealedSecretWord}</strong></p>
+            </>
+          )}
           {ctx.currentPlayer === playerID ? (
             <button class="button button-primary" onClick={() => onMove('nextGame')}>
               Play again
@@ -185,6 +216,37 @@ export function ImposterView({ G, ctx, playerID, playerNames, topology, onMove }
         </div>
       )}
     </section>
+  );
+}
+
+interface PrivateWordReminderProps {
+  category: string;
+  ownRole: ImposterPlayerView['ownRole'];
+  secretWord: string | null;
+}
+
+function PrivateWordReminder({ category, ownRole, secretWord }: PrivateWordReminderProps) {
+  const [visible, setVisible] = useState(false);
+  const label = ownRole === 'crew' ? 'category & word' : 'category & role';
+
+  return (
+    <div class="imposter-private-reminder">
+      <button
+        class="button"
+        aria-expanded={visible}
+        onClick={() => setVisible((current) => !current)}
+      >
+        {visible ? 'Hide my ' + label : 'Show my ' + label}
+      </button>
+      {visible && (
+        <div>
+          <p>Category: <strong>{category}</strong></p>
+          {ownRole === 'crew'
+            ? <p>Word: <strong>{secretWord}</strong></p>
+            : <p>You are the imposter. You were not given the word.</p>}
+        </div>
+      )}
+    </div>
   );
 }
 
