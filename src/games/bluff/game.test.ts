@@ -102,6 +102,83 @@ describe('Bluff', () => {
     expect(() => engine.dispatch('1', 'challengeClaim')).toThrow(/not available/);
   });
 
+  it('chains a false challenge, truthful challenge, and accepted claim into the next turn', () => {
+    const engine = new GameEngine(bluffGame, 3, undefined, () => 0.5);
+    const G = engine.getState().G;
+    G.currentRank = 0;
+    G.hands = {
+      '0': [
+        { id: 'false-ace', rank: 1, suit: 'clubs' },
+        { id: 'held-zero-rank', rank: 0, suit: 'diamonds' },
+      ],
+      '1': [
+        { id: 'true-two', rank: 1, suit: 'hearts' },
+        { id: 'next-two', rank: 2, suit: 'spades' },
+        { id: 'held-king', rank: 12, suit: 'clubs' },
+      ],
+      '2': [
+        { id: 'next-three', rank: 3, suit: 'diamonds' },
+        { id: 'held-four', rank: 4, suit: 'hearts' },
+      ],
+    };
+
+    engine.dispatch('0', 'layCards', [['false-ace']]);
+    engine.dispatch('2', 'challengeClaim');
+    expect(engine.getState().G.resolution?.kind).toBe('false');
+    expect(engine.getState().G.resolution?.pileTakenBy).toBe('0');
+    expect(engine.getState().ctx.currentPlayer).toBe('1');
+    expect(engine.getState().G.currentRank).toBe(1);
+
+    engine.dispatch('1', 'layCards', [['true-two']]);
+    engine.dispatch('0', 'challengeClaim');
+    expect(engine.getState().G.resolution?.kind).toBe('truthful');
+    expect(engine.getState().G.resolution?.pileTakenBy).toBe('0');
+    expect(engine.getState().ctx.currentPlayer).toBe('1');
+    expect(engine.getState().G.currentRank).toBe(2);
+
+    engine.dispatch('1', 'layCards', [['next-two']]);
+    engine.dispatch('2', 'acceptClaim');
+    engine.dispatch('0', 'acceptClaim');
+    expect(engine.getState().ctx.phase).toBe('play');
+    expect(engine.getState().ctx.currentPlayer).toBe('2');
+    expect(engine.getState().G.resolution?.kind).toBe('accepted');
+    expect(engine.getState().G.currentRank).toBe(3);
+
+    engine.dispatch('2', 'layCards', [['next-three']]);
+    expect(engine.getState().ctx.phase).toBe('challenge');
+    expect(engine.getState().G.lastClaim?.claimedRank).toBe(3);
+  });
+
+  it('wraps the rank from King to Ace after every player accepts', () => {
+    const engine = new GameEngine(bluffGame, 3, undefined, () => 0.5);
+    const G = engine.getState().G;
+    G.currentRank = 12;
+    G.hands = {
+      '0': [
+        { id: 'king-claim', rank: 12, suit: 'clubs' },
+        { id: 'held-card', rank: 6, suit: 'diamonds' },
+      ],
+      '1': [
+        { id: 'ace-claim', rank: 0, suit: 'hearts' },
+        { id: 'held-ace', rank: 0, suit: 'spades' },
+      ],
+      '2': [
+        { id: 'held-two', rank: 1, suit: 'clubs' },
+        { id: 'held-three', rank: 2, suit: 'diamonds' },
+      ],
+    };
+
+    engine.dispatch('0', 'layCards', [['king-claim']]);
+    engine.dispatch('1', 'acceptClaim');
+    engine.dispatch('2', 'acceptClaim');
+    expect(engine.getState().ctx.currentPlayer).toBe('1');
+    expect(engine.getState().G.currentRank).toBe(0);
+
+    engine.dispatch('1', 'layCards', [['ace-claim']]);
+    expect(engine.getState().G.lastClaim?.claimedRank).toBe(0);
+    expect(engine.getState().ctx.phase).toBe('challenge');
+  });
+
   it('does not award a false final claim and does award a truthful or accepted final claim', () => {
     const falseEngine = new GameEngine(bluffGame, 3, undefined, () => 0.5);
     const falseCard = falseEngine.getState().G.hands['0'].find((card) => card.rank !== 0)!;

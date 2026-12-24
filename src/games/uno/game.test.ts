@@ -7,6 +7,22 @@ function redNumber(value: number, suffix = 'test'): UnoCard {
   return { id: `red-${value}-${suffix}`, color: 'red', kind: 'number', value };
 }
 
+function setUnoHands(
+  engine: GameEngine<UnoState>,
+  hands: Record<string, UnoCard[]>,
+  topCard: UnoCard = redNumber(1, 'top'),
+) {
+  const G = engine.getState().G;
+  G.hands = hands;
+  G.discardPile = [topCard];
+  G.drawPile = [];
+  G.activeColor = topCard.color === 'wild' ? 'red' : topCard.color;
+  G.direction = 1;
+  G.nextPlayerID = null;
+  G.pendingDrawnCardId = null;
+  G.unoPending = null;
+}
+
 describe('Four-Color Shed', () => {
   it('creates a standard 108-card deck and conserves every card', () => {
     const deck = createUnoDeck();
@@ -123,6 +139,138 @@ describe('Four-Color Shed', () => {
     twoG.activeColor = 'red';
     twoEngine.dispatch('0', 'playCard', ['reverse-two']);
     expect(twoEngine.getState().ctx.currentPlayer).toBe('0');
+  });
+
+  it('chains reverses in four seats and keeps direction consistent after ordinary plays', () => {
+    const engine = new GameEngine(unoGame, 4, undefined, () => 0.5);
+    setUnoHands(engine, {
+      '0': [
+        { id: 'reverse-a', color: 'red', kind: 'reverse' },
+        redNumber(8, 'a'),
+        redNumber(9, 'a'),
+      ],
+      '1': [redNumber(2, 'b')],
+      '2': [redNumber(3, 'c'), redNumber(6, 'c')],
+      '3': [
+        { id: 'reverse-b', color: 'red', kind: 'reverse' },
+        redNumber(4, 'd'),
+        redNumber(5, 'd'),
+      ],
+    });
+    engine.getState().G.hands['1'].push(redNumber(7, 'b'));
+
+    engine.dispatch('0', 'playCard', ['reverse-a']);
+    expect(engine.getState().G.direction).toBe(-1);
+    expect(engine.getState().ctx.currentPlayer).toBe('3');
+
+    engine.dispatch('3', 'playCard', ['reverse-b']);
+    expect(engine.getState().G.direction).toBe(1);
+    expect(engine.getState().ctx.currentPlayer).toBe('0');
+
+    engine.dispatch('0', 'playCard', ['red-8-a']);
+    expect(engine.getState().ctx.currentPlayer).toBe('1');
+    engine.dispatch('1', 'playCard', ['red-2-b']);
+    engine.dispatch('2', 'playCard', ['red-3-c']);
+    engine.dispatch('3', 'playCard', ['red-4-d']);
+    expect(engine.getState().ctx.currentPlayer).toBe('0');
+    expect(engine.getState().G.direction).toBe(1);
+  });
+
+  it('lets a two-player reverse skip the opponent, including consecutive reverses', () => {
+    const engine = new GameEngine(unoGame, 2, undefined, () => 0.5);
+    setUnoHands(engine, {
+      '0': [
+        { id: 'reverse-a', color: 'red', kind: 'reverse' },
+        { id: 'reverse-b', color: 'blue', kind: 'reverse' },
+        { id: 'blue-3', color: 'blue', kind: 'number', value: 3 },
+        { id: 'blue-7', color: 'blue', kind: 'number', value: 7 },
+      ],
+      '1': [
+        { id: 'blue-5', color: 'blue', kind: 'number', value: 5 },
+        { id: 'blue-6', color: 'blue', kind: 'number', value: 6 },
+      ],
+    });
+
+    engine.dispatch('0', 'playCard', ['reverse-a']);
+    expect(engine.getState().G.direction).toBe(-1);
+    expect(engine.getState().ctx.currentPlayer).toBe('0');
+
+    engine.dispatch('0', 'playCard', ['reverse-b']);
+    expect(engine.getState().G.direction).toBe(1);
+    expect(engine.getState().ctx.currentPlayer).toBe('0');
+
+    engine.dispatch('0', 'playCard', ['blue-3']);
+    expect(engine.getState().ctx.currentPlayer).toBe('1');
+    engine.dispatch('1', 'playCard', ['blue-5']);
+    expect(engine.getState().ctx.currentPlayer).toBe('0');
+  });
+
+  it('applies a reverse drawn on the current turn and follows the reversed order', () => {
+    const engine = new GameEngine(unoGame, 3, undefined, () => 0.5);
+    setUnoHands(engine, {
+      '0': [{ id: 'held-blue', color: 'blue', kind: 'number', value: 7 }],
+      '1': [redNumber(4, 'one')],
+      '2': [redNumber(5, 'two')],
+    });
+    engine.getState().G.drawPile = [
+      { id: 'drawn-reverse', color: 'red', kind: 'reverse' },
+    ];
+
+    engine.dispatch('0', 'drawCard');
+    expect(engine.getState().G.pendingDrawnCardId).toBe('drawn-reverse');
+    engine.dispatch('0', 'playCard', ['drawn-reverse']);
+    expect(engine.getState().G.direction).toBe(-1);
+    expect(engine.getState().ctx.currentPlayer).toBe('2');
+    expect(engine.getState().G.pendingDrawnCardId).toBeNull();
+  });
+
+  it('chains reverse, draw-two, and skip effects in the active direction', () => {
+    const engine = new GameEngine(unoGame, 3, undefined, () => 0.5);
+    setUnoHands(engine, {
+      '0': [
+        { id: 'reverse', color: 'red', kind: 'reverse' },
+        { id: 'skip', color: 'red', kind: 'skip' },
+        redNumber(5, 'zero'),
+      ],
+      '1': [redNumber(6, 'one'), redNumber(4, 'one-spare')],
+      '2': [
+        { id: 'draw-two', color: 'red', kind: 'draw2' },
+        redNumber(7, 'two'),
+      ],
+    });
+    engine.getState().G.drawPile = [redNumber(8, 'penalty-a'), redNumber(9, 'penalty-b')];
+
+    engine.dispatch('0', 'playCard', ['reverse']);
+    expect(engine.getState().ctx.currentPlayer).toBe('2');
+    engine.dispatch('2', 'playCard', ['draw-two']);
+    expect(engine.getState().G.hands['1']).toHaveLength(4);
+    expect(engine.getState().ctx.currentPlayer).toBe('0');
+    engine.dispatch('0', 'playCard', ['skip']);
+    expect(engine.getState().ctx.currentPlayer).toBe('1');
+    expect(engine.getState().G.direction).toBe(-1);
+  });
+
+  it('scores a final reverse before the next round resets direction', () => {
+    const engine = new GameEngine(unoGame, 2, undefined, () => 0.5);
+    setUnoHands(engine, {
+      '0': [{ id: 'last-reverse', color: 'red', kind: 'reverse' }],
+      '1': [
+        redNumber(9, 'opponent'),
+        { id: 'opponent-skip', color: 'blue', kind: 'skip' },
+        { id: 'opponent-wild', color: 'wild', kind: 'wild' },
+      ],
+    });
+
+    engine.dispatch('0', 'playCard', ['last-reverse']);
+    expect(engine.getState().G.roundOver).toBe(true);
+    expect(engine.getState().G.roundWinner).toBe('0');
+    expect(engine.getState().G.direction).toBe(-1);
+    expect(engine.getState().G.scores['0']).toBe(79);
+
+    engine.dispatch('0', 'nextRound');
+    expect(engine.getState().G.round).toBe(2);
+    expect(engine.getState().G.direction).toBe(1);
+    expect(engine.getState().ctx.currentPlayer).toBe('1');
   });
 
   it('applies draw penalties and does not allow stacking', () => {

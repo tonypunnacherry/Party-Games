@@ -61,4 +61,49 @@ describe('Hotspot High-Card', () => {
     engine.dispatch('0', 'nextRound');
     expect(engine.getState().ctx.gameover).toEqual({ winners: ['0', '1'] });
   });
+
+  it('chains a tied round, a solo win, and a final tie into a tied match result', () => {
+    const engine = new GameEngine(highCardGame, 4, undefined, () => 0.5, { rounds: 3 });
+    const G = engine.getState().G;
+    G.hands = {
+      '0': [1, 13, 5],
+      '1': [8, 2, 6],
+      '2': [8, 3, 9],
+      '3': [5, 13, 9],
+    };
+
+    for (const id of engine.getState().ctx.playOrder) engine.dispatch(id, 'playCard');
+    expect(engine.getState().ctx.phase).toBe('reveal');
+    expect(engine.getState().G.roundWinners).toEqual(['1', '2']);
+    expect(engine.getState().G.scores).toEqual({ '0': 0, '1': 1, '2': 1, '3': 0 });
+
+    engine.dispatch('0', 'nextRound');
+    for (const id of engine.getState().ctx.playOrder) engine.dispatch(id, 'playCard');
+    expect(engine.getState().G.roundWinners).toEqual(['0', '3']);
+    expect(engine.getState().G.scores).toEqual({ '0': 1, '1': 1, '2': 1, '3': 1 });
+
+    engine.dispatch('0', 'nextRound');
+    for (const id of engine.getState().ctx.playOrder) engine.dispatch(id, 'playCard');
+    expect(engine.getState().G.roundWinners).toEqual(['2', '3']);
+    expect(engine.getState().G.scores).toEqual({ '0': 1, '1': 1, '2': 2, '3': 2 });
+
+    engine.dispatch('0', 'nextRound');
+    expect(engine.getState().ctx.gameover).toEqual({ winners: ['2', '3'] });
+    expect(engine.getState().G.matchWinners).toEqual(['2', '3']);
+  });
+
+  it('rejects duplicate and out-of-turn plays without changing the round', () => {
+    const engine = new GameEngine(highCardGame, 3, undefined, () => 0.5);
+    const initialHands = Object.fromEntries(
+      Object.entries(engine.getState().G.hands).map(([id, hand]) => [id, [...hand]]),
+    );
+
+    engine.dispatch('0', 'playCard');
+    expect(() => engine.dispatch('0', 'playCard')).toThrow();
+    expect(() => engine.dispatch('2', 'playCard')).toThrow();
+    expect(engine.getState().G.hands['0']).toHaveLength(12);
+    expect(engine.getState().G.hands['1']).toEqual(initialHands['1']);
+    expect(engine.getState().G.hands['2']).toEqual(initialHands['2']);
+    expect(engine.getState().ctx.phase).toBe('play');
+  });
 });
