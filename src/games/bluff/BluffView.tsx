@@ -40,7 +40,7 @@ export function BluffView({
       </header>
 
       {ctx.gameover ? (
-        <div class="play-area">
+        <div class="play-area game-table bluff-table">
           <h2>{G.winner === playerID ? 'You win!' : `Player ${Number(G.winner) + 1} wins!`}</h2>
           <p>The final claim was resolved.</p>
         </div>
@@ -55,8 +55,16 @@ export function BluffView({
             ))}
           </div>
 
-          <div class="play-area">
-            <p class="eyebrow">FACE-DOWN PILE · {G.pileCount} CARDS</p>
+          <div class="play-area game-table bluff-table">
+            <div class="bluff-pile-stack" aria-label={`${G.pileCount} cards in the face-down pile`}>
+              {G.pileCount === 0
+                ? <div class="bluff-empty-pile">Pile empty</div>
+                : Array.from({ length: Math.min(G.pileCount, 3) }, (_, index) => (
+                  <div class="bluff-pile-card" key={`${G.pileCount}-${index}`} aria-hidden="true">♠</div>
+                ))}
+              <span class="bluff-pile-count">{G.pileCount} cards</span>
+            </div>
+            <p class="eyebrow">FACE-DOWN PILE</p>
             {G.lastClaim ? (
               <div>
                 <h2>
@@ -64,14 +72,18 @@ export function BluffView({
                   : {G.lastClaim.count} × {BLUFF_RANK_NAMES[G.lastClaim.claimedRank]}
                 </h2>
                 {G.lastClaim.revealedCards && (
-                  <p>
-                    Revealed: {G.lastClaim.revealedCards.map(cardLabel).join(', ')}
-                    {' '}— {G.resolution?.kind === 'truthful'
-                      ? 'claim was true'
-                      : G.resolution?.kind === 'false'
-                        ? 'claim was false'
-                        : 'accepted'}
-                  </p>
+                  <>
+                    <p>
+                      {G.resolution?.kind === 'truthful'
+                        ? 'Claim was true'
+                        : G.resolution?.kind === 'false'
+                          ? 'Claim was false'
+                          : 'Claim accepted'}
+                    </p>
+                    <div class="revealed-cards bluff-revealed-cards" aria-label="Revealed cards">
+                      {G.lastClaim.revealedCards.map((card) => <BluffCardFace card={card} key={card.id} />)}
+                    </div>
+                  </>
                 )}
               </div>
             ) : (
@@ -88,7 +100,7 @@ export function BluffView({
               >
                 <div class="revealed-cards" aria-label="Your hand">
                   {ownCards.map((card) => (
-                    <label class="revealed-card" key={card.id}>
+                    <label class={`bluff-hand-card ${selectedCardIDs.includes(card.id) ? 'is-selected' : ''}`} key={card.id}>
                       <input
                         type="checkbox"
                         checked={selectedCardIDs.includes(card.id)}
@@ -98,7 +110,7 @@ export function BluffView({
                             : current.filter((id) => id !== card.id),
                         )}
                       />
-                      <strong>{cardLabel(card)}</strong>
+                      <BluffCardFace card={card} />
                     </label>
                   ))}
                 </div>
@@ -111,8 +123,10 @@ export function BluffView({
             {canChallenge && (
               <div>
                 <p>You have the challenge window.</p>
-                <button class="button button-primary" type="button" onClick={() => onMove('challengeClaim')}>Challenge</button>
-                <button class="button" type="button" onClick={() => onMove('acceptClaim')}>Accept claim</button>
+                <div class="bluff-actions">
+                  <button class="button button-primary" type="button" onClick={() => onMove('challengeClaim')}>Call bluff</button>
+                  <button class="button" type="button" onClick={() => onMove('acceptClaim')}>Let it ride</button>
+                </div>
               </div>
             )}
             {isChallengePhase && !canChallenge && G.claimWindow === 'open' && (
@@ -136,4 +150,16 @@ function cardLabel(card: BluffCard): string {
     spades: '♠',
   };
   return `${BLUFF_RANK_NAMES[card.rank]}${suits[card.suit]}`;
+}
+
+function BluffCardFace({ card }: { card: BluffCard }) {
+  const label = cardLabel(card);
+  const red = card.suit === 'hearts' || card.suit === 'diamonds';
+  return (
+    <span class={`bluff-card-face ${red ? 'suit-red' : ''}`} aria-label={label}>
+      <span>{BLUFF_RANK_NAMES[card.rank]}<small>{label.slice(-1)}</small></span>
+      <strong>{label.slice(-1)}</strong>
+      <span class="card-corner-bottom">{BLUFF_RANK_NAMES[card.rank]}<small>{label.slice(-1)}</small></span>
+    </span>
+  );
 }

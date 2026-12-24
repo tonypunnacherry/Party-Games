@@ -41,14 +41,14 @@ export function UnoView({ G, ctx, playerID, topology, onMove }: UnoViewProps) {
       </div>
 
       {G.matchWinners.length ? (
-        <div class="match-result">
+        <div class="match-result game-table uno-result">
           <h2>{G.matchWinners.length === 1
             ? `${G.matchWinners[0] === playerID ? 'You win' : `Player ${Number(G.matchWinners[0]) + 1} wins`}!`
             : 'It’s a tie!'}</h2>
           <p>Final score reached {G.targetScore} points.</p>
         </div>
       ) : G.roundOver ? (
-        <div class="round-result">
+        <div class="round-result game-table uno-result">
           <h2>{G.roundWinner === playerID ? 'You win the round!' : `Player ${Number(G.roundWinner ?? 0) + 1} wins the round!`}</h2>
           {G.roundWinner === playerID && (
             <button class="button button-primary" onClick={() => onMove('nextRound')}>Next round</button>
@@ -56,14 +56,19 @@ export function UnoView({ G, ctx, playerID, topology, onMove }: UnoViewProps) {
         </div>
       ) : (
         <>
-          <div class="uno-play-area">
+          <div class="uno-play-area game-table uno-table">
             <div>
               <p class="eyebrow">Active color</p>
               <strong>{G.activeColor}</strong>
             </div>
-            <div class="uno-discard" aria-label="Top discard card">
-              {G.topCard ? cardText(G.topCard) : '—'}
-              <span class="uno-card-back" aria-hidden="true">Shed</span>
+            <div class={`uno-discard ${G.topCard ? `uno-card-${G.topCard.color}` : ''}`} aria-label={`Top discard card: ${G.topCard ? colorName(G.topCard) + ' ' + cardText(G.topCard) : 'none'}`}>
+              {G.topCard ? (
+                <>
+                  <span class="uno-card-corner">{cardText(G.topCard)}</span>
+                  <strong>{cardText(G.topCard)}</strong>
+                  <span class="uno-card-corner uno-card-corner-bottom">{cardText(G.topCard)}</span>
+                </>
+              ) : '—'}
             </div>
             <div>
               <p class="eyebrow">Draw pile</p>
@@ -88,7 +93,7 @@ export function UnoView({ G, ctx, playerID, topology, onMove }: UnoViewProps) {
           <div class={`uno-hand ${topology === 'shared-board' ? 'uno-hand-shared' : ''}`} aria-label="Your hand">
             {hand.map((card) => (
               <button
-                class={`uno-card uno-card-${card.color}`}
+                class={`uno-card uno-card-${card.color} ${playable(card) ? 'is-playable' : ''}`}
                 key={card.id}
                 disabled={!playable(card)}
                 aria-label={`${colorName(card)} ${cardText(card)}`}
@@ -100,7 +105,9 @@ export function UnoView({ G, ctx, playerID, topology, onMove }: UnoViewProps) {
                   }
                 }}
               >
-                {cardText(card)}
+                <span class="uno-card-corner">{cardText(card)}</span>
+                <strong>{cardText(card)}</strong>
+                <span class="uno-card-corner uno-card-corner-bottom">{cardText(card)}</span>
               </button>
             ))}
           </div>

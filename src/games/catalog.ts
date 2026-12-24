@@ -124,6 +124,11 @@ function isCompatibleImposterState(value: unknown): value is EngineState<Imposte
   if (!isCompatibleEngineState(value, ['reveal', 'clue', 'vote', 'guess', 'result'], 3, 10)) return false;
   const game = value.G;
   const players = value.ctx.playOrder;
+  const roles = game.roles;
+  const acknowledged = game.acknowledged;
+  const clues = game.clues;
+  const votes = game.votes;
+  const scores = game.scores;
   if (
     !Number.isInteger(game.round) ||
     !Number.isInteger(game.totalRounds) ||
@@ -133,34 +138,39 @@ function isCompatibleImposterState(value: unknown): value is EngineState<Imposte
     !Number.isInteger(game.imposterCount) ||
     (game.imposterCount as number) < 1 ||
     (game.imposterCount as number) >= players.length ||
+    (game.clueMode !== undefined && game.clueMode !== 'spoken' && game.clueMode !== 'typed') ||
     typeof game.category !== 'string' ||
     typeof game.secretWord !== 'string' ||
     typeof game.randomSeed !== 'number' ||
     !Array.isArray(game.imposters) ||
     game.imposters.length !== game.imposterCount ||
     !game.imposters.every((id) => typeof id === 'string' && players.includes(id)) ||
-    !isRecord(game.roles) ||
-    !isRecord(game.acknowledged) ||
-    !isRecord(game.clues) ||
-    !isRecord(game.votes) ||
-    !isRecord(game.scores)
+    !isRecord(roles) ||
+    !isRecord(acknowledged) ||
+    !isRecord(clues) ||
+    !isRecord(votes) ||
+    !isRecord(scores)
   ) return false;
   return players.every((id) =>
-    (game.roles[id] === 'imposter' || game.roles[id] === 'crew') &&
-    typeof game.acknowledged[id] === 'boolean' &&
-    typeof game.scores[id] === 'number',
+    (roles[id] === 'imposter' || roles[id] === 'crew') &&
+    typeof acknowledged[id] === 'boolean' &&
+    typeof scores[id] === 'number',
   ) &&
-    Object.values(game.clues).every((clue) => typeof clue === 'string') &&
-    Object.values(game.votes).every((id) => typeof id === 'string' && players.includes(id));
+    Object.values(clues).every((clue) => typeof clue === 'string') &&
+    Object.values(votes).every((id) => typeof id === 'string' && players.includes(id));
 }
 
 function isCompatibleBluffState(value: unknown): value is EngineState<BluffState> {
   if (!isCompatibleEngineState(value, ['play', 'challenge'], 3, 8)) return false;
   const game = value.G;
   const players = value.ctx.playOrder;
+  const hands = game.hands;
   if (
-    !isRecord(game.hands) ||
-    !players.every((id) => Array.isArray(game.hands[id]) && game.hands[id].every(isBluffCard)) ||
+    !isRecord(hands) ||
+    !players.every((id) => {
+      const hand = hands[id];
+      return Array.isArray(hand) && hand.every(isBluffCard);
+    }) ||
     !Array.isArray(game.pile) ||
     !game.pile.every(isBluffCard) ||
     !Number.isInteger(game.currentRank) ||
@@ -177,7 +187,7 @@ function isCompatibleBluffState(value: unknown): value is EngineState<BluffState
   ) return false;
   const cards: BluffCard[] = [
     ...game.pile.filter(isBluffCard),
-    ...Object.values(game.hands).flatMap((hand) =>
+    ...Object.values(hands).flatMap((hand) =>
       Array.isArray(hand) ? hand.filter(isBluffCard) : [],
     ),
   ];
@@ -188,10 +198,20 @@ function isCompatibleUnoState(value: unknown): value is EngineState<UnoState> {
   if (!isCompatibleEngineState(value, ['play'], 2, 8)) return false;
   const game = value.G;
   const players = value.ctx.playOrder;
+  const hands = game.hands;
+  const scores = game.scores;
+  const unoAnnounced = game.unoAnnounced;
+  const currentPlayer = value.ctx.currentPlayer;
+  const currentHand = isRecord(hands) ? hands[currentPlayer] : undefined;
+  const pendingCardInHand = Array.isArray(currentHand) &&
+    currentHand.some((card) => isUnoCard(card) && card.id === game.pendingDrawnCardId);
   if (
-    !isRecord(game.hands) ||
-    !players.every((id) => Array.isArray(game.hands[id]) && game.hands[id].every(isUnoCard)) ||
-    Object.keys(game.hands).length !== players.length ||
+    !isRecord(hands) ||
+    !players.every((id) => {
+      const hand = hands[id];
+      return Array.isArray(hand) && hand.every(isUnoCard);
+    }) ||
+    Object.keys(hands).length !== players.length ||
     !Array.isArray(game.drawPile) ||
     !game.drawPile.every(isUnoCard) ||
     !Array.isArray(game.discardPile) ||
@@ -200,8 +220,8 @@ function isCompatibleUnoState(value: unknown): value is EngineState<UnoState> {
     (game.direction !== 1 && game.direction !== -1) ||
     (game.nextPlayerID !== null && (typeof game.nextPlayerID !== 'string' || !players.includes(game.nextPlayerID))) ||
     !Number.isInteger(game.shuffleSeed) ||
-    !isRecord(game.scores) ||
-    !players.every((id) => typeof game.scores[id] === 'number') ||
+    !isRecord(scores) ||
+    !players.every((id) => typeof scores[id] === 'number') ||
     !Number.isInteger(game.round) ||
     (game.round as number) < 1 ||
     ![300, 500, 1000].includes(game.targetScore as number) ||
@@ -209,15 +229,15 @@ function isCompatibleUnoState(value: unknown): value is EngineState<UnoState> {
     (game.roundWinner !== null && (typeof game.roundWinner !== 'string' || !players.includes(game.roundWinner))) ||
     !Array.isArray(game.matchWinners) ||
     !game.matchWinners.every((id) => typeof id === 'string' && players.includes(id)) ||
-    !isRecord(game.unoAnnounced) ||
-    !players.every((id) => typeof game.unoAnnounced[id] === 'boolean') ||
+    !isRecord(unoAnnounced) ||
+    !players.every((id) => typeof unoAnnounced[id] === 'boolean') ||
     (game.unoPending !== null && (typeof game.unoPending !== 'string' || !players.includes(game.unoPending))) ||
     (game.pendingDrawnCardId !== null &&
       (typeof game.pendingDrawnCardId !== 'string' ||
-        !game.hands[value.ctx.currentPlayer].some((card) => card.id === game.pendingDrawnCardId)))
+        !pendingCardInHand))
   ) return false;
   const cards: UnoCard[] = [
-    ...Object.values(game.hands).flatMap((hand) =>
+    ...Object.values(hands).flatMap((hand) =>
       Array.isArray(hand) ? hand.filter(isUnoCard) : [],
     ),
     ...game.drawPile.filter(isUnoCard),
@@ -251,24 +271,27 @@ function isCompatibleEngineState(
 ): value is EngineState<Record<string, unknown>> {
   if (!isRecord(value) || !isRecord(value.G) || !isRecord(value.ctx)) return false;
   const { ctx } = value;
+  const playOrder = ctx.playOrder;
+  const currentPlayer = ctx.currentPlayer;
+  const playOrderPos = ctx.playOrderPos;
   return typeof value.revision === 'number' &&
     Number.isInteger(value.revision) &&
     typeof ctx.numPlayers === 'number' &&
     Number.isInteger(ctx.numPlayers) &&
     ctx.numPlayers >= minPlayers &&
     ctx.numPlayers <= maxPlayers &&
-    Array.isArray(ctx.playOrder) &&
-    ctx.playOrder.length === ctx.numPlayers &&
-    ctx.playOrder.every((id) => typeof id === 'string') &&
-    new Set(ctx.playOrder).size === ctx.playOrder.length &&
-    typeof ctx.currentPlayer === 'string' &&
-    ctx.playOrder.includes(ctx.currentPlayer) &&
-    Number.isInteger(ctx.playOrderPos) &&
-    ctx.playOrder[ctx.playOrderPos] === ctx.currentPlayer &&
+    Array.isArray(playOrder) &&
+    playOrder.length === ctx.numPlayers &&
+    playOrder.every((id) => typeof id === 'string') &&
+    new Set(playOrder).size === playOrder.length &&
+    typeof currentPlayer === 'string' &&
+    playOrder.includes(currentPlayer) &&
+    Number.isInteger(playOrderPos) &&
+    playOrder[playOrderPos as number] === currentPlayer &&
     Number.isInteger(ctx.turn) &&
     (ctx.turn as number) >= 1 &&
     typeof ctx.turnStartPlayer === 'string' &&
-    ctx.playOrder.includes(ctx.turnStartPlayer) &&
+    playOrder.includes(ctx.turnStartPlayer) &&
     typeof ctx.phase === 'string' &&
     phases.includes(ctx.phase);
 }

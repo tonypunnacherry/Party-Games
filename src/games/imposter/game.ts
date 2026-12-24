@@ -5,11 +5,13 @@ import { IMPOSTER_WORDS } from './words';
 
 export type ImposterRole = 'imposter' | 'crew';
 export type RoundWinner = 'imposter' | 'group';
+export type ImposterClueMode = 'spoken' | 'typed';
 
 export interface ImposterState {
   round: number;
   totalRounds: number;
   imposterCount: number;
+  clueMode: ImposterClueMode;
   category: string;
   secretWord: string;
   randomSeed: number;
@@ -35,6 +37,7 @@ export interface ImposterPlayerView {
   round: number;
   totalRounds: number;
   imposterCount: number;
+  clueMode: ImposterClueMode;
   category: string;
   ownRole: ImposterRole;
   ownSecretWord: string | null;
@@ -62,6 +65,7 @@ function makeRound(
   round: number,
   totalRounds: number,
   imposterCount: number,
+  clueMode: ImposterClueMode,
   scores: Record<string, number>,
   random: () => number,
   randomSeed: number,
@@ -78,6 +82,7 @@ function makeRound(
     round,
     totalRounds,
     imposterCount,
+    clueMode,
     category: word.category,
     secretWord: word.word,
     randomSeed,
@@ -138,20 +143,35 @@ export const imposterGame: GameDefinition<ImposterState> = {
         defaultValue: 1,
         options: [1, 2].map((value) => ({ label: String(value), value })),
       },
+      {
+        key: 'clueMode',
+        label: 'Clue style',
+        description: 'Speak clues aloud together or type them.',
+        type: 'select',
+        defaultValue: 'spoken',
+        options: [
+          { label: 'Speak aloud', value: 'spoken' },
+          { label: 'Type clues', value: 'typed' },
+        ],
+      },
     ],
   },
   setup: ({ numPlayers, playOrder, random, settings }) => {
     const totalRounds = settingNumber(settings, 'rounds', 3);
     const imposterCount = settingNumber(settings, 'imposters', 1);
+    const clueMode = settings.clueMode;
     if (!Number.isInteger(totalRounds) || totalRounds < 1 || totalRounds > 7) {
       throw new RangeError('Imposter rounds must be from 1 to 7.');
     }
     if (!Number.isInteger(imposterCount) || imposterCount < 1 || imposterCount >= numPlayers) {
       throw new RangeError('Imposter count must leave at least one crew player.');
     }
+    if (clueMode !== 'spoken' && clueMode !== 'typed') {
+      throw new TypeError('Imposter clue style must be spoken or typed.');
+    }
     const scores = Object.fromEntries(playOrder.map((id) => [id, 0]));
     const randomSeed = Math.floor(random() * 0x100000000) >>> 0;
-    return makeRound(playOrder, 1, totalRounds, imposterCount, scores, random, randomSeed);
+    return makeRound(playOrder, 1, totalRounds, imposterCount, clueMode, scores, random, randomSeed);
   },
   moves: {},
   nextPlayer: (currentPlayer, playOrder) =>
@@ -172,7 +192,11 @@ export const imposterGame: GameDefinition<ImposterState> = {
         submitClue: ({ G, playerID }, clueArg) => {
           if (typeof clueArg !== 'string') return INVALID_MOVE;
           const clue = clueArg.trim();
-          if (!clue || clue.length > 32 || G.clues[playerID] !== undefined) return INVALID_MOVE;
+          if (
+            G.clueMode === 'typed' && !clue ||
+            clue.length > 32 ||
+            G.clues[playerID] !== undefined
+          ) return INVALID_MOVE;
           return { ...G, clues: { ...G.clues, [playerID]: clue } };
         },
       },
@@ -279,6 +303,7 @@ export const imposterGame: GameDefinition<ImposterState> = {
             G.round + 1,
             G.totalRounds,
             G.imposterCount,
+            G.clueMode ?? 'spoken',
             G.scores,
             seededRandom(randomSeed),
             randomSeed,
@@ -298,6 +323,7 @@ export const imposterGame: GameDefinition<ImposterState> = {
       round: G.round,
       totalRounds: G.totalRounds,
       imposterCount: G.imposterCount,
+      clueMode: G.clueMode ?? 'spoken',
       category: G.category,
       ownRole,
       ownSecretWord: ownRole === 'crew' ? G.secretWord : null,

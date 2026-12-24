@@ -67,6 +67,7 @@ export function App() {
   const nextSeat = useRef(1);
   const nextOffer = useRef(1);
   const gameStartedRef = useRef(false);
+  const feedbackRevision = useRef(-1);
   const savedRole = session.getLastRole() ?? 'host';
   const savedScreen = session.getLastScreen() ?? 'home';
   const initialScreen: Screen = savedScreen === 'home'
@@ -847,14 +848,21 @@ export function App() {
   }, [pairingRole, screen, session]);
 
   useEffect(() => {
+    if (!gameState) {
+      feedbackRevision.current = -1;
+      return;
+    }
+    const previousRevision = feedbackRevision.current;
+    feedbackRevision.current = gameState.revision;
     if (
+      previousRevision >= 0 &&
+      gameState.revision > previousRevision &&
       screen === 'game' &&
-      generalSettings.soundHaptics &&
-      gameState?.ctx.phase === 'reveal'
+      generalSettings.soundHaptics
     ) {
       playLocalFeedback();
     }
-  }, [gameState?.ctx.gameover, gameState?.revision, generalSettings.soundHaptics, screen]);
+  }, [gameState?.revision, generalSettings.soundHaptics, screen]);
 
   if (screen === 'home') {
     return (

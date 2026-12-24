@@ -36,7 +36,7 @@ export function ImposterView({ G, ctx, playerID, topology, onMove }: ImposterVie
       </div>
 
       {ctx.phase === 'reveal' && (
-        <div class="play-area">
+        <div class="play-area game-table imposter-stage">
           {acknowledged ? (
             <>
               <p class="turn-message">Waiting for the other seats to confirm.</p>
@@ -64,22 +64,38 @@ export function ImposterView({ G, ctx, playerID, topology, onMove }: ImposterVie
       )}
 
       {ctx.phase === 'clue' && (
-        <div class="play-area">
+        <div class="play-area game-table imposter-stage">
+          <p class="eyebrow">CLUE ROUND · {Object.keys(G.clues).length + 1} OF {ctx.numPlayers}</p>
+          <h2>{isActive ? 'Your turn to clue' : `Listening to ${playerName(ctx.currentPlayer)}`}</h2>
           <p class="turn-message">
-            {isActive ? 'Give your clue aloud, then record it.' : `Waiting for ${playerName(ctx.currentPlayer)} to give a clue.`}
+            {isActive
+              ? G.clueMode === 'spoken'
+                ? 'Say one short clue out loud. Keep it subtle, then tap Clue given.'
+                : 'Type one short clue for the group.'
+              : 'Listen to the clue, then discuss as a group.'}
           </p>
-          {isActive && (
-            <ClueForm onSubmit={(clue) => onMove('submitClue', clue)} />
-          )}
-          {Object.keys(G.clues).length > 0 && (
-            <p>Recorded: {Object.entries(G.clues).map(([id, clue]) => `${playerName(id)}: ${clue}`).join(' · ')}</p>
-          )}
+          {isActive && (G.clueMode === 'spoken'
+            ? <button class="button button-primary" onClick={() => onMove('submitClue', '')}>I gave my clue</button>
+            : <ClueForm onSubmit={(clue) => onMove('submitClue', clue)} />)}
+          <ol class="imposter-clue-list" aria-label="Clue round progress">
+            {ctx.playOrder.map((id) => (
+              <li class={G.clues[id] !== undefined ? 'done' : id === ctx.currentPlayer ? 'active' : ''} key={id}>
+                <span>{G.clues[id] !== undefined ? '✓' : id === ctx.currentPlayer ? '•' : '○'}</span>
+                <strong>{id === playerID ? 'You' : playerName(id)}</strong>
+                <small>{G.clues[id] !== undefined
+                  ? G.clueMode === 'spoken' ? 'Clue given' : G.clues[id]
+                  : id === ctx.currentPlayer ? 'Speaking now' : 'Up next'}</small>
+              </li>
+            ))}
+          </ol>
         </div>
       )}
 
       {ctx.phase === 'vote' && (
-        <div class="play-area">
-          <p class="turn-message">{isActive ? 'Vote for the suspected imposter.' : `Waiting for ${playerName(ctx.currentPlayer)} to vote.`}</p>
+        <div class="play-area game-table imposter-stage">
+          <p class="eyebrow">CLUES COMPLETE · VOTE NOW</p>
+          <h2>{isActive ? 'Who is the imposter?' : `${playerName(ctx.currentPlayer)} is voting`}</h2>
+          <p class="turn-message">{isActive ? 'Choose one player. Votes stay hidden until everyone has voted.' : 'The group has finished the clue round. Voting is underway.'}</p>
           {isActive && (
             <div class="choice-grid">
               {ctx.playOrder.filter((id) => id !== playerID).map((id) => (
@@ -89,12 +105,12 @@ export function ImposterView({ G, ctx, playerID, topology, onMove }: ImposterVie
               ))}
             </div>
           )}
-          {Object.keys(G.votes).length > 0 && <p>{Object.keys(G.votes).length} of {ctx.numPlayers} votes resolved.</p>}
+          <p class="vote-progress">{Object.keys(G.votes).length} of {ctx.numPlayers} votes submitted</p>
         </div>
       )}
 
       {ctx.phase === 'guess' && (
-        <div class="play-area">
+        <div class="play-area game-table imposter-stage">
           {G.guesserId === playerID ? (
             <>
               <p class="eyebrow">YOU WERE IDENTIFIED</p>
@@ -108,7 +124,7 @@ export function ImposterView({ G, ctx, playerID, topology, onMove }: ImposterVie
       )}
 
       {ctx.phase === 'result' && (
-        <div class="play-area">
+        <div class="play-area game-table imposter-stage">
           <p class="eyebrow">ROUND {G.round} RESULT</p>
           {G.tieVote
             ? <h2>No majority — no elimination.</h2>
@@ -162,7 +178,9 @@ function ClueForm({ label = 'Your clue', onSubmit }: ClueFormProps) {
           onInput={(event) => setInput((event.currentTarget as HTMLInputElement).value)}
         />
       </label>
-      <button class="button button-primary" type="submit" disabled={!input.trim()}>Confirm</button>
+      <button class="button button-primary" type="submit" disabled={!input.trim()}>
+        {label === 'Your clue' ? 'Submit clue' : 'Submit guess'}
+      </button>
     </form>
   );
 }

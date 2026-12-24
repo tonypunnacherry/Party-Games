@@ -43,7 +43,7 @@ export function HighCardView({ G, ctx, playerID, topology, cardStyle, onPlay }: 
           </div>
         ))}
       </div>
-      <div class={`play-area ${showingRoundResult ? 'round-reveal' : ''} ${isMatchOver ? 'match-finished' : ''}`}>
+      <div class={`play-area game-table high-card-table ${showingRoundResult ? 'round-reveal' : ''} ${isMatchOver ? 'match-finished' : ''}`}>
         {isMatchOver ? (
           <div class="match-result">
             <span class="result-confetti" aria-hidden="true">🏆</span>
@@ -64,9 +64,9 @@ export function HighCardView({ G, ctx, playerID, topology, cardStyle, onPlay }: 
               : `${G.roundWinners[0] === playerID ? 'You' : playerName(G.roundWinners[0] ?? '')} win${G.roundWinners[0] === playerID ? '' : 's'} this round!`}</h2>
             <div class="revealed-cards">
               {Object.entries(G.played).map(([id, card]) => (
-                <div class={`revealed-card ${G.roundWinners.includes(id) ? 'round-winner' : ''}`} key={id}>
+                <div class={`high-card-seat ${G.roundWinners.includes(id) ? 'round-winner' : ''}`} key={id}>
                   <span>{id === playerID ? 'You' : playerName(id)}</span>
-                  <strong>{card ?? '·'}</strong>
+                  {card === null ? <div class="playing-card playing-card-mini card-placeholder">?</div> : <HighCardFace value={card} />}
                 </div>
               ))}
             </div>
@@ -83,15 +83,17 @@ export function HighCardView({ G, ctx, playerID, topology, cardStyle, onPlay }: 
             {topology === 'shared-board' && (
               <div class="revealed-cards">
                 {Object.entries(G.played).map(([id, card]) => (
-                  <div class="revealed-card" key={id}>
+                  <div class="high-card-seat" key={id}>
                     <span>{id === playerID ? 'You' : playerName(id)}</span>
-                    <strong>{card ?? '·'}</strong>
+                    {card === null ? <div class="playing-card playing-card-mini card-placeholder">?</div> : <HighCardFace value={card} />}
                   </div>
                 ))}
               </div>
             )}
             {topology === 'symmetric' && (
-              <div class={`card-display ${cardStyle === 'high-contrast' ? 'high-contrast-card' : ''}`}>{myCard !== undefined ? myCard : '✓'}</div>
+              myCard !== undefined
+                ? <HighCardFace value={myCard} large className={cardStyle === 'high-contrast' ? 'high-contrast-card' : ''} />
+                : <div class="playing-card playing-card-large card-placeholder">✓</div>
             )}
             <button class="button button-primary play-button" onClick={onPlay} disabled={!canPlay}>
               {canPlay ? 'Play your card' : 'Waiting for players…'}
@@ -106,4 +108,17 @@ export function HighCardView({ G, ctx, playerID, topology, cardStyle, onPlay }: 
 
 function playerName(id: string): string {
   return `Player ${Number(id) + 1}`;
+}
+
+function HighCardFace({ value, large = false, className = '' }: { value: number; large?: boolean; className?: string }) {
+  const rank = value === 1 ? 'A' : value === 11 ? 'J' : value === 12 ? 'Q' : value === 13 ? 'K' : String(value);
+  const suit = ['♠', '♥', '♦', '♣'][(value - 1) % 4];
+  const red = suit === '♥' || suit === '♦';
+  return (
+    <div class={`playing-card ${large ? 'playing-card-large' : 'playing-card-mini'} ${red ? 'suit-red' : ''} ${className}`}>
+      <span class="card-corner">{rank}<small>{suit}</small></span>
+      <strong>{suit}</strong>
+      <span class="card-corner card-corner-bottom">{rank}<small>{suit}</small></span>
+    </div>
+  );
 }

@@ -3,10 +3,11 @@ import { GameEngine } from '../../engine/GameEngine';
 import { imposterGame } from './game';
 import type { ImposterPlayerView, ImposterState } from './game';
 
-function engineFor(imposters = 1, rounds = 3) {
+function engineFor(imposters = 1, rounds = 3, clueMode: 'spoken' | 'typed' = 'spoken') {
   return new GameEngine(imposterGame, 4, undefined, () => 0.25, {
     rounds,
     imposters,
+    clueMode,
   });
 }
 
@@ -118,7 +119,7 @@ describe('Imposter Word', () => {
   });
 
   it('rejects invalid clues, duplicate votes, self-votes, and bad guesses', () => {
-    const engine = engineFor();
+    const engine = engineFor(1, 3, 'typed');
     acknowledgeAll(engine);
     expect(() => engine.dispatch('0', 'submitClue', [''])).toThrow();
     engine.dispatch('0', 'submitClue', ['alpha']);
@@ -127,6 +128,18 @@ describe('Imposter Word', () => {
     expect(() => engine.dispatch('0', 'castVote', ['0'])).toThrow();
     engine.dispatch('0', 'castVote', ['1']);
     expect(() => engine.dispatch('0', 'castVote', ['2'])).toThrow();
+  });
+
+  it('lets in-person groups record spoken clues without typing them', () => {
+    const engine = engineFor();
+    acknowledgeAll(engine);
+    for (const id of engine.getState().ctx.playOrder) engine.dispatch(id, 'submitClue', ['']);
+    expect(engine.getState().ctx.phase).toBe('vote');
+    expect(Object.values(engine.getState().G.clues)).toEqual(['', '', '', '']);
+
+    const typed = engineFor(1, 3, 'typed');
+    acknowledgeAll(typed);
+    expect(() => typed.dispatch('0', 'submitClue', [''])).toThrow();
   });
 
   it('rejects impossible imposter settings', () => {

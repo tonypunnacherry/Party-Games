@@ -470,21 +470,6 @@ h1 {
 .score-card.is-you { border-color: var(--yellow); background: var(--highlight-surface); }
 .play-area { display: flex; min-height: 360px; flex-direction: column; align-items: center; justify-content: center; padding: 22px; border-radius: 26px; background: var(--play-surface); text-align: center; }
 .turn-message { margin-bottom: 18px; font-weight: 800; }
-.card-display {
-  display: grid;
-  width: 150px;
-  height: 210px;
-  margin: 3px 0 25px;
-  place-items: center;
-  border: 7px solid var(--card-border);
-  border-radius: 21px;
-  color: var(--orange);
-  background: var(--surface-raised);
-  box-shadow: 0 10px 20px #65533320;
-  font-family: 'Nunito', system-ui, sans-serif;
-  font-size: 74px;
-  font-weight: 900;
-}
 .play-button { width: min(100%, 300px); }
 .revealed-cards { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-bottom: 20px; }
 .revealed-card { display: grid; min-width: 70px; padding: 9px; border-radius: 12px; background: var(--surface-raised); }
@@ -505,7 +490,6 @@ h1 {
 @keyframes scene-enter { from { opacity: 0; transform: translateY(10px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
 .game-note { margin: 18px 0; color: var(--muted); font-size: 13px; line-height: 1.5; text-align: center; }
 .game-lobby-link { margin: 8px auto 0; }
-.high-contrast-card { border: 4px solid #111 !important; color: #111 !important; background: #fff !important; box-shadow: 0 0 0 2px #fff, 0 10px 20px #0005 !important; }
 .round-progress { color-scheme: light; }
 .round-result .eyebrow, .match-result .eyebrow { color: var(--green); }
 .choice-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 8px; }
@@ -533,6 +517,88 @@ h1 {
 .uno-color-choice { min-width: 76px; min-height: 40px; padding: 8px; border: 0; border-radius: 10px; color: #fff; font-weight: 800; text-transform: capitalize; }
 .uno-color-choice.uno-card-yellow { color: #28251c; }
 .uno-hand-counts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 16px; color: var(--muted); font-size: 11px; }
+.game-table {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border: 10px solid #704a30;
+  border-radius: 36px;
+  color: #f8f3e7;
+  background: radial-gradient(ellipse at 50% 42%, #1c7052 0, #14573f 58%, #0c3f30 100%);
+  box-shadow: inset 0 0 0 2px #d1ad7550, inset 0 0 42px #062d2080, 0 12px 24px #15110d30;
+}
+.game-table::before { position: absolute; z-index: 0; inset: 7px; border: 1px solid #f5e8c128; border-radius: 27px; content: ''; pointer-events: none; }
+.game-table > * { position: relative; z-index: 1; }
+.game-table .eyebrow, .game-table .turn-message { color: #e9e2d2; }
+.high-card-table { gap: 12px; }
+.high-card-table .revealed-cards { margin: 8px 0 18px; }
+.high-card-seat { display: grid; min-width: 76px; justify-items: center; gap: 6px; color: #f8f3e7; font-size: 11px; font-weight: 700; }
+.high-card-seat.round-winner { padding: 5px; border-radius: 14px; background: #d7b75e36; box-shadow: 0 0 0 2px #e6ca70; }
+.playing-card { position: relative; display: grid; place-items: center; border: 1px solid #d5d2c9; border-radius: 12px; color: #20232a; background: linear-gradient(145deg, #fffefa, #ece9e0); box-shadow: 0 8px 16px #041c1570; animation: card-deal .32s ease-out both; }
+.playing-card-large { width: 150px; height: 210px; margin: 3px 0 25px; border: 5px solid #f8f5ed; border-radius: 18px; font-size: 62px; }
+.playing-card-mini { width: 54px; height: 78px; border-radius: 9px; font-size: 27px; }
+.playing-card.suit-red, .bluff-card-face.suit-red { color: #b52e39; }
+.card-corner { position: absolute; top: 5px; left: 6px; display: grid; font-size: 15px; font-weight: 900; line-height: 1; text-align: center; }
+.card-corner small { font-size: 11px; }
+.card-corner-bottom { top: auto; right: 6px; bottom: 5px; left: auto; transform: rotate(180deg); }
+.playing-card-large .card-corner { top: 9px; left: 10px; font-size: 22px; }
+.playing-card-large .card-corner small { font-size: 15px; }
+.playing-card-large .card-corner-bottom { top: auto; right: 10px; bottom: 9px; left: auto; }
+.playing-card strong { font-size: 1em; }
+.playing-card.card-placeholder { color: #8a897f; background: repeating-linear-gradient(45deg, #e5e0d2, #e5e0d2 7px, #d6cfbf 7px, #d6cfbf 14px); }
+.high-contrast-card { border: 4px solid #111 !important; color: #111 !important; background: #fff !important; box-shadow: 0 0 0 2px #fff, 0 10px 20px #0005 !important; }
+.bluff-table { gap: 12px; }
+.bluff-pile-stack { position: relative; width: 94px; height: 118px; margin: 4px 0 0; }
+.bluff-pile-card { position: absolute; top: 5px; left: 9px; display: grid; width: 72px; height: 96px; place-items: center; border: 3px solid #f4eddd; border-radius: 10px; color: #f8f3e7; background: repeating-linear-gradient(45deg, #263c70, #263c70 5px, #354f87 5px, #354f87 10px); box-shadow: 0 5px 10px #031b1480; font-size: 32px; animation: card-deal .3s ease-out both; }
+.bluff-pile-card:nth-child(2) { transform: translate(-5px, -4px) rotate(-8deg); }
+.bluff-pile-card:nth-child(3) { transform: translate(4px, -8px) rotate(7deg); }
+.bluff-pile-count { position: absolute; right: -17px; bottom: -3px; padding: 5px 8px; border: 1px solid #fff5; border-radius: 99px; color: #fff; background: #0a362a; font-size: 10px; font-weight: 800; white-space: nowrap; }
+.bluff-empty-pile { display: grid; width: 76px; height: 98px; place-items: center; border: 2px dashed #e2d8be90; border-radius: 10px; color: #eee5d3; font-size: 10px; }
+.bluff-hand-card { position: relative; display: block; padding: 4px; border-radius: 13px; cursor: pointer; transition: transform .18s ease, box-shadow .18s ease; }
+.bluff-hand-card input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.bluff-hand-card:hover { transform: translateY(-5px); }
+.bluff-hand-card:focus-within { outline: 3px solid #f1d77d; outline-offset: 2px; }
+.bluff-hand-card.is-selected { transform: translateY(-10px); box-shadow: 0 0 0 2px #f1d77d; }
+.bluff-card-face { position: relative; display: grid; width: 60px; height: 88px; place-items: center; border: 1px solid #d5d2c9; border-radius: 9px; color: #20232a; background: linear-gradient(145deg, #fffefa, #ece9e0); box-shadow: 0 5px 12px #041c1570; font-size: 22px; font-weight: 900; }
+.bluff-card-face > span:first-child { position: absolute; top: 4px; left: 5px; display: grid; font-size: 11px; line-height: 1; text-align: center; }
+.bluff-card-face > span:first-child small { font-size: 9px; }
+.bluff-card-face .card-corner-bottom { top: auto; right: 5px; bottom: 4px; left: auto; transform: rotate(180deg); }
+.bluff-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.uno-play-area.game-table { min-height: 194px; padding: 22px; }
+.uno-result { min-height: 240px; margin: 16px 0; padding: 24px; }
+.uno-discard { position: relative; width: 76px; height: 108px; overflow: hidden; border: 3px solid #fff; color: #fff; background: #333743; }
+.uno-discard.uno-card-red { background: #c94842; }
+.uno-discard.uno-card-yellow { color: #28251c; background: #f2c94c; }
+.uno-discard.uno-card-green { background: #34885b; }
+.uno-discard.uno-card-blue { background: #3e72bd; }
+.uno-discard.uno-card-wild { background: linear-gradient(135deg, #c94842 0 25%, #f2c94c 25% 50%, #34885b 50% 75%, #3e72bd 75%); }
+.uno-discard strong { display: grid; width: 52px; height: 70px; place-items: center; border: 2px solid #ffffffcf; border-radius: 50%; color: inherit; background: #ffffff20; font-size: 25px; font-style: italic; transform: rotate(-18deg); }
+.uno-card-corner { position: absolute; top: 4px; left: 5px; max-width: 32px; font-size: 10px; font-weight: 900; line-height: 1; }
+.uno-card-corner-bottom { top: auto; right: 5px; bottom: 4px; left: auto; transform: rotate(180deg); }
+.uno-card { position: relative; display: grid; min-width: 58px; min-height: 82px; place-items: center; overflow: hidden; padding: 8px; border: 2px solid #fff; border-radius: 12px; font-size: 17px; transition: transform .18s ease, box-shadow .18s ease; }
+.uno-card strong { display: grid; width: 39px; height: 53px; place-items: center; border: 2px solid #ffffffcf; border-radius: 50%; color: inherit; background: #ffffff1c; font-size: 17px; font-style: italic; transform: rotate(-18deg); }
+.uno-card.is-playable:not(:disabled) { box-shadow: 0 5px 12px #0005, 0 0 0 2px #f5d875; }
+.uno-card.is-playable:not(:disabled):hover { z-index: 1; transform: translateY(-8px) rotate(-2deg); }
+.uno-card:disabled { filter: grayscale(.45); opacity: .58; }
+.imposter-stage { gap: 12px; }
+.imposter-stage h2 { color: #fff8e9; }
+.imposter-stage .choice-grid { width: 100%; }
+.imposter-clue-list { display: grid; width: min(100%, 430px); gap: 7px; margin: 10px 0 0; padding: 0; list-style: none; text-align: left; }
+.imposter-clue-list li { display: grid; grid-template-columns: 24px 1fr auto; align-items: center; gap: 8px; min-height: 42px; padding: 7px 10px; border: 1px solid #ffffff22; border-radius: 12px; background: #073a2d70; }
+.imposter-clue-list li > span { color: #e8cf76; font-size: 18px; }
+.imposter-clue-list li small { color: #e9e2d2; font-size: 11px; }
+.imposter-clue-list li.done > span { color: #a4e0b0; }
+.imposter-clue-list li.active { border-color: #e8cf76; }
+.vote-progress { color: #eee5d3; font-size: 12px; font-weight: 700; }
+.game-table .button:not(:disabled) { box-shadow: 0 4px 10px #052d2240; }
+@keyframes card-deal { from { opacity: 0; transform: translateY(12px) rotate(-4deg) scale(.93); } to { opacity: 1; transform: translateY(0) rotate(0) scale(1); } }
+[data-reduce-motion='true'] .playing-card, [data-reduce-motion='true'] .bluff-pile-card { animation: none; }
+@media (max-width: 420px) {
+  .game-table { border-width: 7px; border-radius: 28px; }
+  .game-table::before { inset: 5px; border-radius: 20px; }
+  .uno-play-area.game-table { gap: 7px; padding: 14px 10px; }
+  .uno-play-area strong { font-size: 13px; }
+}
 [data-reduce-motion='true'] *, [data-reduce-motion='true'] *::before, [data-reduce-motion='true'] *::after {
   scroll-behavior: auto !important;
   animation-duration: .01ms !important;
