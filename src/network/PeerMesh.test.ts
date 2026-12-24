@@ -5,6 +5,7 @@ import { PeerMesh } from './PeerMesh';
 
 class MockPeer extends EventEmitter {
   connected = false;
+  _pc?: RTCPeerConnection | null;
   sent: string[] = [];
   signal = vi.fn();
   destroy = vi.fn();
@@ -22,6 +23,47 @@ const makeFactory = () => {
 };
 
 describe('PeerMesh', () => {
+  it.each([
+    ['same-wifi', 'host', 'host', ['srflx', 'srflx']],
+    ['offline-hotspot', 'host', 'host', []],
+    ['across-wifi', 'srflx', 'host', []],
+    ['unknown', 'host', 'host', ['srflx']],
+  ] as const)('infers a %s route from ICE statistics', async (expectedKind, localType, remoteType, extraTypes) => {
+    const { created, factory } = makeFactory();
+    const mesh = new PeerMesh({ role: 'host', createPeer: factory });
+    const offerPromise = mesh.createOffer('seat-1');
+    const peer = created[0];
+    const stats = new Map<string, unknown>([
+      ['transport', { id: 'transport', type: 'transport', selectedCandidatePairId: 'pair' }],
+      ['pair', {
+        id: 'pair',
+        type: 'candidate-pair',
+        state: 'succeeded',
+        nominated: true,
+        localCandidateId: 'local',
+        remoteCandidateId: 'remote',
+      }],
+      ['local', { id: 'local', type: 'local-candidate', candidateType: localType }],
+      ['remote', { id: 'remote', type: 'remote-candidate', candidateType: remoteType }],
+      ...extraTypes.map((candidateType, index) => [
+        `extra-${index}`,
+        { id: `extra-${index}`, type: index === 1 ? 'remote-candidate' : 'local-candidate', candidateType },
+      ] as [string, unknown]),
+    ]) as unknown as RTCStatsReport;
+    peer._pc = { getStats: vi.fn().mockResolvedValue(stats) } as unknown as RTCPeerConnection;
+    const routeKinds: string[] = [];
+    mesh.onPeerStatus(({ connectionInfo }) => {
+      if (connectionInfo?.kind !== 'checking') routeKinds.push(connectionInfo?.kind ?? 'missing');
+    });
+
+    peer.emit('signal', { type: 'offer', sdp: 'offer' });
+    await offerPromise;
+    peer.connected = true;
+    peer.emit('connect');
+    await vi.waitFor(() => expect(routeKinds).toContain(expectedKind));
+    mesh.close();
+  });
+
   it('uses trickle-free host offers with offline ICE by default', async () => {
     const { created, factory } = makeFactory();
     const mesh = new PeerMesh({ role: 'host', createPeer: factory });
@@ -78,5 +120,54 @@ describe('PeerMesh', () => {
     const offerPromise = mesh.createOffer('seat-1');
     mesh.close();
     await expect(offerPromise).rejects.toThrow(/cancelled/);
+  });
+
+  it('surfaces WebRTC errors to the pairing UI', async () => {
+    const { created, factory } = makeFactory();
+    const mesh = new PeerMesh({ role: 'host', createPeer: factory });
+    const statuses: Array<{ connected: boolean; error?: string }> = [];
+    mesh.onPeerStatus(({ connected, error }) => statuses.push({ connected, error }));
+    const offerPromise = mesh.createOffer('seat-1');
+    created[0].emit('signal', { type: 'offer', sdp: 'offer' });
+    await offerPromise;
+
+    created[0].emit('error', new Error('ICE negotiation failed'));
+
+    expect(statuses).toContainEqual({ connected: false, error: 'ICE negotiation failed' });
+    mesh.close();
+  });
+
+  it('reports a clear error if an accepted reply never establishes a connection', async () => {
+    vi.useFakeTimers();
+    try {
+      const { created, factory } = makeFactory();
+      const mesh = new PeerMesh({
+        role: 'host',
+        connectionTimeoutMs: 1000,
+        createPeer: factory,
+      });
+      const statuses: Array<{ connected: boolean; error?: string }> = [];
+      mesh.onPeerStatus(({ connected, error }) => statuses.push({ connected, error }));
+      const offerPromise = mesh.createOffer('seat-1');
+      created[0].emit('signal', { type: 'offer', sdp: 'offer' });
+      await offerPromise;
+
+      mesh.acceptAnswer({
+        version: 1,
+        kind: 'answer',
+        peerId: 'seat-1',
+        signal: { type: 'answer', sdp: 'answer' },
+      });
+      await vi.advanceTimersByTimeAsync(1000);
+
+      expect(statuses).toContainEqual({
+        connected: false,
+        error: 'No peer-to-peer connection was established within 1 seconds.',
+      });
+      expect(created[0].destroy).toHaveBeenCalledOnce();
+      mesh.close();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

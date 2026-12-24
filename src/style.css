@@ -254,25 +254,7 @@ h1 {
 .pairing-prompt { min-height: 42px; margin: 0 auto 17px; color: var(--muted); line-height: 1.5; }
 .pairing-panel > .eyebrow { margin-top: 2px; }
 .pairing-panel h2 { margin: 0 0 10px; font-family: 'Nunito', system-ui, sans-serif; font-size: 18px; }
-.mode-toggle {
-  display: flex;
-  width: fit-content;
-  margin: 0 auto 18px;
-  padding: 4px;
-  border-radius: 99px;
-  background: var(--surface-toggle);
-}
-.mode-toggle button {
-  padding: 9px 12px;
-  border: 0;
-  border-radius: 99px;
-  color: var(--muted);
-  background: transparent;
-  font-size: 12px;
-  font-weight: 700;
-}
-.mode-toggle button.selected { color: var(--ink); background: var(--surface-raised); box-shadow: 0 1px 5px #292b3517; }
-.mode-hint { margin: -10px 0 15px; color: var(--muted); font-size: 11px; line-height: 1.4; }
+.mode-hint { margin: 0 0 15px; color: var(--muted); font-size: 11px; line-height: 1.4; }
 .pairing-code-card, .pairing-input-card {
   margin: 14px 0;
   padding: 16px;
@@ -287,11 +269,12 @@ h1 {
 .pairing-code-card h2 { text-align: center; }
 .qr-frame {
   display: grid;
-  width: 236px;
-  height: 236px;
+  width: min(320px, 100%);
+  height: auto;
+  aspect-ratio: 1;
   max-width: 100%;
   margin: 0 auto 12px;
-  padding: 10px;
+  padding: 8px;
   border: 1px solid var(--line);
   border-radius: 18px;
   background: var(--qr-surface);
@@ -317,6 +300,15 @@ h1 {
   overflow-wrap: anywhere;
 }
 .pairing-input-card .button { width: 100%; min-height: 50px; }
+.pairing-input-card input[type='file'] {
+  display: block;
+  width: 100%;
+  min-height: 42px;
+  margin: 6px 0 10px;
+  color: var(--ink);
+  font: inherit;
+}
+.pairing-retry { width: 100%; min-height: 46px; margin: 4px 0 10px; }
 .scan-toggle { display: block; margin: 5px auto 0; }
 .room-button { width: 100%; min-height: 48px; }
 .scan-button { width: 100%; }
@@ -329,6 +321,8 @@ h1 {
   font-weight: 800;
 }
 .camera-view { width: 100%; margin: 12px auto; overflow: hidden; border-radius: 14px; }
+.camera-view-closed { display: none; }
+.pairing-photo-reader { position: fixed; top: 0; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
 .waiting-dots { display: flex; height: 140px; align-items: center; justify-content: center; gap: 9px; }
 .waiting-dots i { width: 12px; height: 12px; border-radius: 50%; background: var(--yellow); animation: bounce .8s infinite alternate; }
 .waiting-dots i:nth-child(2) { animation-delay: .2s; }
@@ -459,6 +453,7 @@ h1 {
 .connection-state { display: flex; align-items: center; gap: 6px; margin-left: auto; color: var(--muted); font-size: 12px; }
 .connection-state.online { color: var(--green); }
 .connection-state.online::before { content: ''; }
+.connection-route { color: var(--muted); font-size: 11px; }
 .add-player { min-height: 48px; }
 .start-button { width: 100%; margin-top: 12px; }
 .lobby-settings { display: grid; gap: 8px; margin: 24px 0 0; padding: 16px; border: 1px solid var(--line); border-radius: 18px; background: var(--paper); }

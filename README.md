@@ -23,7 +23,7 @@ npx vitest run
 npm run build
 ```
 
-For hotspot play, each phone needs to load/install the app while online at least once (or receive the built static files through an available local web server), then connect to the same Wi-Fi hotspot. The default **Offline hotspot** pairing mode uses no ICE servers; **Internet STUN** is an optional mode for networks with internet access.
+For nearby play, each phone needs to load/install the app while online at least once (or receive the built static files through an available local web server), then connect to the same Wi-Fi or hotspot. Pairing automatically tries direct local candidates and Internet STUN candidates when available; the invite QR carries the setup, so players do not need to choose a connection mode. Networks that block peer-to-peer traffic may still require a different Wi-Fi network or hotspot.
 
 The production build in `dist/` is static and can be published to GitHub Pages. The installed PWA precaches its app assets for subsequent offline launches. Camera access requires browser permission; manual copy/paste signaling is available from the pairing screen if scanning is unavailable.
 

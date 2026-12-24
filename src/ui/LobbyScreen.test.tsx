@@ -8,7 +8,10 @@ describe('LobbyScreen player controls', () => {
   it('places each local seat PIN control beside its display name', () => {
     render(
       <LobbyScreen
-        players={[{ id: '0', name: 'Mina', connected: true }]}
+        players={[
+          { id: '0', name: 'Mina', connected: true },
+          { id: '1', name: 'Sam', connected: true, connectionInfo: { kind: 'same-wifi' } },
+        ]}
         localSeatIds={['0']}
         protectedSeatIds={[]}
         availableGames={[{ id: 'bluff', name: 'Bluff' }]}
@@ -39,6 +42,7 @@ describe('LobbyScreen player controls', () => {
     );
 
     expect((screen.getByLabelText('Name for Mina') as HTMLInputElement).value).toBe('Mina');
+    expect(screen.getByText('Likely online · same Wi-Fi')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Set PIN for Mina' }));
     expect(screen.getByLabelText('Set PIN for Mina')).toBeTruthy();
   });

@@ -1,6 +1,6 @@
 import Peer from 'simple-peer';
 import type { Instance as SimplePeer, Options as PeerOptions, SignalData } from 'simple-peer';
-import type { IMeshTransport, PeerStatus, SignalPayload } from './types';
+import type { ConnectionInfo, IMeshTransport, PeerStatus, SignalPayload } from './types';
 
 export type PeerFactory = (options: PeerOptions) => SimplePeer;
 
@@ -9,12 +9,100 @@ export interface PeerMeshOptions {
   iceServers?: RTCIceServer[];
   maxPeers?: number;
   iceCompleteTimeoutMs?: number;
+  connectionTimeoutMs?: number;
   createPeer?: PeerFactory;
 }
 
 type Listener<T> = (value: T) => void;
 
 const defaultPeerFactory: PeerFactory = (options) => new Peer(options);
+
+interface SimplePeerWithPeerConnection extends SimplePeer {
+  _pc?: RTCPeerConnection | null;
+}
+
+async function inferConnectionInfo(peer: SimplePeer): Promise<ConnectionInfo> {
+  // simple-peer does not expose getStats publicly; keep this optional and fall back when unavailable.
+  const peerConnection = (peer as SimplePeerWithPeerConnection)._pc;
+  if (!peerConnection) {
+    return { kind: 'unknown', detail: 'The browser did not expose WebRTC route statistics.' };
+  }
+
+  const stats = await peerConnection.getStats();
+  const entries = [...stats.values()];
+  const transport = entries.find((entry) =>
+    entry.type === 'transport' &&
+    'selectedCandidatePairId' in entry &&
+    typeof entry.selectedCandidatePairId === 'string',
+  );
+  const selectedPairId = transport && 'selectedCandidatePairId' in transport
+    ? transport.selectedCandidatePairId
+    : undefined;
+  const selectedPair = selectedPairId ? stats.get(selectedPairId) : entries.find((entry) =>
+    entry.type === 'candidate-pair' &&
+    'state' in entry && entry.state === 'succeeded' &&
+    'nominated' in entry && entry.nominated === true,
+  );
+
+  if (
+    !selectedPair ||
+    selectedPair.type !== 'candidate-pair' ||
+    !('localCandidateId' in selectedPair) ||
+    !('remoteCandidateId' in selectedPair) ||
+    typeof selectedPair.localCandidateId !== 'string' ||
+    typeof selectedPair.remoteCandidateId !== 'string'
+  ) {
+    return { kind: 'unknown', detail: 'The selected WebRTC route was not available.' };
+  }
+
+  const getCandidateType = (id: string): string | undefined => {
+    const candidate = stats.get(id);
+    return candidate && 'candidateType' in candidate && typeof candidate.candidateType === 'string'
+      ? candidate.candidateType
+      : undefined;
+  };
+  const localType = getCandidateType(selectedPair.localCandidateId);
+  const remoteType = getCandidateType(selectedPair.remoteCandidateId);
+  const hasLocalReflexiveCandidate = entries.some((entry) =>
+    entry.type === 'local-candidate' &&
+    'candidateType' in entry &&
+    entry.candidateType === 'srflx',
+  );
+  const hasRemoteReflexiveCandidate = entries.some((entry) =>
+    entry.type === 'remote-candidate' &&
+    'candidateType' in entry &&
+    entry.candidateType === 'srflx',
+  );
+
+  if (localType === 'host' && remoteType === 'host') {
+    if (hasLocalReflexiveCandidate && hasRemoteReflexiveCandidate) {
+      return {
+        kind: 'same-wifi',
+        detail: 'A direct local route was selected and both devices had STUN candidates available; this usually means they share a Wi-Fi network.',
+      };
+    }
+    if (!hasLocalReflexiveCandidate && !hasRemoteReflexiveCandidate) {
+      return {
+        kind: 'offline-hotspot',
+        detail: 'A direct local route was selected and neither device had STUN candidates available. This often means an offline hotspot, though Internet or router policies can also block STUN.',
+      };
+    }
+    return {
+      kind: 'unknown',
+      detail: 'A direct local route was selected, but STUN reachability differed between devices.',
+    };
+  }
+
+  if (localType === 'srflx' || localType === 'prflx' || localType === 'relay' ||
+      remoteType === 'srflx' || remoteType === 'prflx' || remoteType === 'relay') {
+    return {
+      kind: 'across-wifi',
+      detail: 'The selected route uses reflexive or relayed ICE candidates; this often means the devices are on different Wi-Fi networks.',
+    };
+  }
+
+  return { kind: 'unknown', detail: 'The selected WebRTC route could not be classified.' };
+}
 
 export class PeerMesh implements IMeshTransport {
   private readonly peers = new Map<string, SimplePeer>();
@@ -25,13 +113,16 @@ export class PeerMesh implements IMeshTransport {
   private readonly iceServers: RTCIceServer[];
   private readonly maxPeers: number;
   private readonly iceCompleteTimeoutMs: number;
+  private readonly connectionTimeoutMs: number;
+  private readonly connectionTimeouts = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly createPeer: PeerFactory;
 
   constructor(options: PeerMeshOptions) {
     this.role = options.role;
     this.iceServers = options.iceServers ?? [];
     this.maxPeers = options.maxPeers ?? 9;
-    this.iceCompleteTimeoutMs = options.iceCompleteTimeoutMs ?? 1500;
+    this.iceCompleteTimeoutMs = options.iceCompleteTimeoutMs ?? 6000;
+    this.connectionTimeoutMs = options.connectionTimeoutMs ?? 25000;
     this.createPeer = options.createPeer ?? defaultPeerFactory;
   }
 
@@ -56,7 +147,13 @@ export class PeerMesh implements IMeshTransport {
     if (payload.kind !== 'answer') throw new Error('Expected a player answer.');
     const peer = this.peers.get(payload.peerId);
     if (!peer) throw new Error(`No pending offer for ${payload.peerId}.`);
-    peer.signal(payload.signal);
+    this.startConnectionTimeout(peer, payload.peerId);
+    try {
+      peer.signal(payload.signal);
+    } catch (cause) {
+      this.clearConnectionTimeout(payload.peerId);
+      throw cause;
+    }
   }
 
   send(peerId: string, message: unknown): void {
@@ -84,14 +181,18 @@ export class PeerMesh implements IMeshTransport {
 
   close(): void {
     for (const cancel of this.pendingSignals) cancel(new Error('Pairing was cancelled.'));
-    for (const peer of this.peers.values()) peer.destroy();
+    for (const timeout of this.connectionTimeouts.values()) clearTimeout(timeout);
+    this.connectionTimeouts.clear();
+    const peers = [...this.peers.values()];
     this.peers.clear();
+    for (const peer of peers) peer.destroy();
   }
 
   cancelPeer(peerId: string): void {
     const peer = this.peers.get(peerId);
     if (!peer) return;
     this.peers.delete(peerId);
+    this.clearConnectionTimeout(peerId);
     peer.destroy();
     this.emitStatus({ peerId, connected: false });
   }
@@ -116,14 +217,42 @@ export class PeerMesh implements IMeshTransport {
       }
       for (const listener of this.messageListeners) listener(peerId, message);
     });
-    peer.on('connect', () => this.emitStatus({ peerId, connected: true }));
-    peer.on('close', () => {
-      if (this.peers.get(peerId) === peer) this.peers.delete(peerId);
-      this.emitStatus({ peerId, connected: false });
+    peer.on('connect', () => {
+      this.clearConnectionTimeout(peerId);
+      this.emitStatus({ peerId, connected: true, connectionInfo: { kind: 'checking' } });
+      void inferConnectionInfo(peer)
+        .then((connectionInfo) => {
+          if (this.peers.get(peerId) === peer && peer.connected) {
+            this.emitStatus({ peerId, connected: true, connectionInfo });
+          }
+        })
+        .catch((cause: unknown) => {
+          if (this.peers.get(peerId) === peer && peer.connected) {
+            this.emitStatus({
+              peerId,
+              connected: true,
+              connectionInfo: {
+                kind: 'unknown',
+                detail: `Could not read the WebRTC route: ${cause instanceof Error ? cause.message : String(cause)}`,
+              },
+            });
+          }
+        });
     });
-    peer.on('error', () => {
+    peer.on('close', () => {
+      this.clearConnectionTimeout(peerId);
+      const unexpected = this.peers.get(peerId) === peer;
+      if (unexpected) this.peers.delete(peerId);
+      this.emitStatus({
+        peerId,
+        connected: false,
+        ...(unexpected ? { error: 'The peer closed the connection unexpectedly.' } : {}),
+      });
+    });
+    peer.on('error', (error: Error) => {
       if (this.peers.get(peerId) === peer) this.peers.delete(peerId);
-      this.emitStatus({ peerId, connected: false });
+      this.clearConnectionTimeout(peerId);
+      this.emitStatus({ peerId, connected: false, error: error.message });
     });
     return peer;
   }
@@ -157,7 +286,7 @@ export class PeerMesh implements IMeshTransport {
       });
       const cancel = (error: Error) => finish(() => reject(error));
       timeout = setTimeout(() => {
-        const error = new Error('WebRTC signal gathering timed out. Try again on the same hotspot.');
+        const error = new Error('WebRTC could not gather connection details in time. Check the network and retry.');
         cancel(error);
         this.peers.delete(peerId);
         peer.destroy();
@@ -170,5 +299,27 @@ export class PeerMesh implements IMeshTransport {
 
   private emitStatus(status: PeerStatus): void {
     for (const listener of this.statusListeners) listener(status);
+  }
+
+  private startConnectionTimeout(peer: SimplePeer, peerId: string): void {
+    this.clearConnectionTimeout(peerId);
+    const timeout = setTimeout(() => {
+      if (this.peers.get(peerId) !== peer || peer.connected) return;
+      this.peers.delete(peerId);
+      this.connectionTimeouts.delete(peerId);
+      this.emitStatus({
+        peerId,
+        connected: false,
+        error: `No peer-to-peer connection was established within ${Math.round(this.connectionTimeoutMs / 1000)} seconds.`,
+      });
+      peer.destroy();
+    }, this.connectionTimeoutMs);
+    this.connectionTimeouts.set(peerId, timeout);
+  }
+
+  private clearConnectionTimeout(peerId: string): void {
+    const timeout = this.connectionTimeouts.get(peerId);
+    if (timeout !== undefined) clearTimeout(timeout);
+    this.connectionTimeouts.delete(peerId);
   }
 }

@@ -11,6 +11,8 @@ import { defaultGameId, findGameRuntime, gameCatalog, getGameRuntime } from './g
 import type { RuntimeBridge, RuntimeGameState } from './games/runtime';
 import { PeerMesh } from './network/PeerMesh';
 import { decodeSignal, encodeSignal } from './network/SignalCodec';
+import { isConnectionInfo } from './network/types';
+import type { ConnectionInfo } from './network/types';
 import { HomeScreen } from './ui/HomeScreen';
 import type { LobbyPlayer } from './ui/LobbyScreen';
 import { LobbyScreen } from './ui/LobbyScreen';
@@ -25,6 +27,7 @@ import { playerDisplayName } from './ui/playerNames';
 type Screen = 'home' | 'pairing' | 'lobby' | 'game';
 type PairingStep = 'offer' | 'answer' | 'waiting';
 const MAX_PLAYER_SEATS = 10;
+const AUTO_ICE_SERVERS: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }];
 
 interface SavedHostData {
   gameId?: string;
@@ -45,6 +48,7 @@ interface LobbyRosterMessage {
   gameId: string;
   playerIDs: string[];
   connectedPlayerIDs?: string[];
+  connectionInfoBySeat?: Record<string, ConnectionInfo>;
   localSeatIDs: string[];
   gameStarted: boolean;
   gameSettings?: Record<string, GameSettingValue>;
@@ -73,6 +77,7 @@ export function App() {
   const seatByPeer = useRef(new Map<string, string[]>());
   const seatByToken = useRef(new Map<string, string>());
   const connectedPeers = useRef(new Set<string>());
+  const connectionInfoByPeer = useRef(new Map<string, ConnectionInfo>());
   const localSeatIdsRef = useRef<string[]>(['0']);
   const playerNamesRef = useRef<Record<string, string>>({});
   const seatTokensRef = useRef<string[]>([]);
@@ -105,7 +110,6 @@ export function App() {
   const [pairingRole, setPairingRole] = useState<PairingRole>(savedRole);
   const [pairingStep, setPairingStep] = useState<PairingStep>('offer');
   const [signal, setSignal] = useState('');
-  const [internetMode, setInternetMode] = useState(false);
   const [generalSettings, setGeneralSettings] = useState<GeneralLocalSettings>(() => localSettingsStore.getGeneral());
   const [localGameSettings, setLocalGameSettings] = useState(() =>
     localSettingsStore.getGameSettings(selectedGame.id, selectedGame.settings.local),
@@ -144,10 +148,14 @@ export function App() {
 
   const refreshHostRoster = useCallback(() => {
     const connectedBySeat = new Map<string, boolean>();
+    const connectionInfoBySeat = new Map<string, ConnectionInfo>();
     for (const seatId of localSeatIdsRef.current) connectedBySeat.set(seatId, true);
     for (const [peerId, seatIds] of seatByPeer.current) {
+      const connected = connectedPeers.current.has(peerId);
       for (const seatId of seatIds) {
-        connectedBySeat.set(seatId, Boolean(connectedBySeat.get(seatId) || connectedPeers.current.has(peerId)));
+        connectedBySeat.set(seatId, Boolean(connectedBySeat.get(seatId) || connected));
+        const connectionInfo = connectionInfoByPeer.current.get(peerId);
+        if (connected && connectionInfo) connectionInfoBySeat.set(seatId, connectionInfo);
       }
     }
     for (const seatId of seatByToken.current.values()) {
@@ -159,6 +167,7 @@ export function App() {
       id,
       name: playerNamesRef.current[id] || defaultLobbyPlayerName(id, localSeatIdsRef.current, 'host'),
       connected: connectedBySeat.get(id) ?? false,
+      connectionInfo: connectionInfoBySeat.get(id),
     }));
     setPlayers(roster);
     return roster;
@@ -174,6 +183,11 @@ export function App() {
       allPlayerIDsRef.current,
     );
     const connectedPlayerIDs = roster.filter((player) => player.connected).map((player) => player.id);
+    const connectionInfoBySeat = Object.fromEntries(
+      roster.flatMap((player) => player.connected && player.connectionInfo
+        ? [[player.id, player.connectionInfo] as const]
+        : []),
+    );
     for (const [peerId, seatIds] of seatByPeer.current) {
       if (!connectedPeers.current.has(peerId)) continue;
       mesh.send(peerId, {
@@ -181,6 +195,7 @@ export function App() {
         gameId: selectedGameIdRef.current,
         playerIDs,
         connectedPlayerIDs,
+        connectionInfoBySeat,
         localSeatIDs: seatIds,
         gameStarted: gameStartedRef.current,
         gameSettings: hostGameSettingsRef.current,
@@ -323,9 +338,10 @@ export function App() {
     meshRef.current?.close();
     meshRef.current = null;
     connectedPeers.current.clear();
+    connectionInfoByPeer.current.clear();
   }, []);
 
-  const launchHost = useCallback(async (useInternet: boolean, preserveMesh = false, returnScreen?: Screen) => {
+  const launchHost = useCallback(async (preserveMesh = false, returnScreen?: Screen) => {
     if (!preserveMesh) closeMesh();
     const operation = ++hostOfferOperation.current;
     setSignal('');
@@ -336,7 +352,7 @@ export function App() {
       if (!preserveMesh) {
         const mesh = new PeerMesh({
           role: 'host',
-          iceServers: useInternet ? [{ urls: 'stun:stun.l.google.com:19302' }] : [],
+          iceServers: [...AUTO_ICE_SERVERS],
         });
         meshRef.current = mesh;
         mesh.onMessage((peerId, message) => {
@@ -419,9 +435,15 @@ export function App() {
           saveHostRoster();
           pushLobbyRoster();
         });
-        mesh.onPeerStatus(({ peerId, connected }) => {
-          if (connected) connectedPeers.current.add(peerId);
-          else connectedPeers.current.delete(peerId);
+        mesh.onPeerStatus(({ peerId, connected, error: peerError, connectionInfo }) => {
+          if (connected) {
+            connectedPeers.current.add(peerId);
+            if (connectionInfo) connectionInfoByPeer.current.set(peerId, connectionInfo);
+          } else {
+            connectedPeers.current.delete(peerId);
+            connectionInfoByPeer.current.delete(peerId);
+          }
+          if (peerError) setError(connectionFailureMessage(peerError));
           const seatIds = seatByPeer.current.get(peerId);
           if (connected && seatIds?.length && bridgeRef.current) {
             bridgeRef.current.bindPeer(peerId, seatIds);
@@ -450,6 +472,7 @@ export function App() {
     seatByPeer.current.clear();
     seatByToken.current.clear();
     connectedPeers.current.clear();
+    connectionInfoByPeer.current.clear();
     nextSeat.current = 1;
     const snapshot = session.getHostSnapshot();
     const saved = snapshot?.state as SavedHostData | undefined;
@@ -497,8 +520,8 @@ export function App() {
     setPairingRole('host');
     const restoredScreen = saved?.engineState ? 'lobby' : undefined;
     setScreen(restoredScreen ?? 'pairing');
-    void launchHost(internetMode, false, restoredScreen);
-  }, [internetMode, launchHost, localSettingsStore, refreshHostRoster, session, updateLocalSeats]);
+    void launchHost(false, restoredScreen);
+  }, [launchHost, localSettingsStore, refreshHostRoster, session, updateLocalSeats]);
 
   const startFreshRoom = useCallback(() => {
     if (!window.confirm('Start a fresh room? The saved game and player assignments will be discarded.')) return;
@@ -508,6 +531,7 @@ export function App() {
     seatByToken.current.clear();
     seatByPeer.current.clear();
     connectedPeers.current.clear();
+    connectionInfoByPeer.current.clear();
     nextSeat.current = 1;
     hostGameSettingsRef.current = defaultGameSettings(selectedGame.settings.host);
     setHostGameSettings(hostGameSettingsRef.current);
@@ -542,10 +566,10 @@ export function App() {
     setScreen('home');
   }, [closeMesh, selectedGame.settings.host, session, updateLocalSeats]);
 
-  const configureJoinMesh = useCallback((useInternet: boolean) => {
+  const configureJoinMesh = useCallback(() => {
     const mesh = new PeerMesh({
       role: 'peer',
-      iceServers: useInternet ? [{ urls: 'stun:stun.l.google.com:19302' }] : [],
+      iceServers: [...AUTO_ICE_SERVERS],
     });
     meshRef.current = mesh;
     mesh.onMessage((_peerId, message) => {
@@ -570,6 +594,7 @@ export function App() {
         id,
         name: message.playerNames?.[id] || defaultLobbyPlayerName(id, message.localSeatIDs, 'join'),
         connected: message.connectedPlayerIDs?.includes(id) ?? true,
+        connectionInfo: message.connectionInfoBySeat?.[id],
       })));
       const receivedNames = isPlayerNames(message.playerNames) ? message.playerNames : {};
       playerNamesRef.current = receivedNames;
@@ -589,8 +614,11 @@ export function App() {
         }
       }
     });
-    mesh.onPeerStatus(({ connected }) => {
-      if (!connected) return;
+    mesh.onPeerStatus(({ connected, error: peerError }) => {
+      if (!connected) {
+        if (peerError) setError(connectionFailureMessage(peerError));
+        return;
+      }
       setScreen('lobby');
       const tokens = seatTokensRef.current;
       const hostPeerId = session.getHostPeerId();
@@ -608,7 +636,7 @@ export function App() {
     seatTokensRef.current = [session.getOrCreateSeatToken(0)];
     updateLocalSeats(['pending-0']);
     setPlayers([{ id: '0', name: 'Host', connected: true }, { id: 'pending-0', name: 'You', connected: true }]);
-    configureJoinMesh(internetMode);
+    configureJoinMesh();
     setPairingRole('join');
     setPairingStep('offer');
     setSignal('');
@@ -616,7 +644,19 @@ export function App() {
     gameStartedRef.current = false;
     setGameStarted(false);
     setScreen('pairing');
-  }, [closeMesh, configureJoinMesh, internetMode, session, updateLocalSeats]);
+  }, [closeMesh, configureJoinMesh, session, updateLocalSeats]);
+
+  const retryPairing = useCallback(() => {
+    setError('');
+    if (pairingRole === 'host') {
+      void launchHost(gameStartedRef.current || connectedPeers.current.size > 0);
+      return;
+    }
+    closeMesh();
+    configureJoinMesh();
+    setSignal('');
+    setPairingStep('offer');
+  }, [closeMesh, configureJoinMesh, launchHost, pairingRole]);
 
   useEffect(() => {
     if (!restoreOnLoad.current.pending) return;
@@ -686,26 +726,13 @@ export function App() {
     }
   }, [pairingRole, refreshHostRoster, saveHostRoster, session]);
 
-  const handleModeChange = useCallback((enabled: boolean) => {
-    if (pairingRole === 'host' && [...connectedPeers.current].length > 0) {
-      setError('Connection mode is set for the whole room. Keep using the selected mode for new players.');
-      return;
-    }
-    setInternetMode(enabled);
-    if (pairingRole === 'host' && screen === 'pairing') void launchHost(enabled);
-    if (pairingRole === 'join' && screen === 'pairing' && pairingStep === 'offer') {
-      meshRef.current?.close();
-      configureJoinMesh(enabled);
-    }
-  }, [configureJoinMesh, launchHost, pairingRole, pairingStep, screen]);
-
   const addPlayerDevice = useCallback(() => {
     if (pairingRole !== 'host' || !meshRef.current) return;
     setError('');
     setScreen('pairing');
     setPairingStep('offer');
-    void launchHost(internetMode, true);
-  }, [internetMode, launchHost, pairingRole]);
+    void launchHost(true);
+  }, [launchHost, pairingRole]);
 
   const addLocalSeat = useCallback(() => {
     if (gameStartedRef.current) return;
@@ -1013,13 +1040,9 @@ export function App() {
         role={pairingRole}
         signal={signal}
         step={pairingStep}
-        internetMode={internetMode}
-        modeDisabled={pairingRole === 'host'
-          ? connectedPeers.current.size > 0 || pairingStep === 'waiting'
-          : pairingStep !== 'offer'}
         error={error}
-        onModeChange={handleModeChange}
         onScan={pairScan}
+        onRetry={retryPairing}
         onClose={() => {
           if (connectedPeers.current.size > 0) setScreen('lobby');
           else {
@@ -1173,6 +1196,9 @@ function isLobbyRosterMessage(value: unknown): value is LobbyRosterMessage {
     (value.connectedPlayerIDs === undefined ||
       (Array.isArray(value.connectedPlayerIDs) &&
         value.connectedPlayerIDs.every((id) => typeof id === 'string'))) &&
+    (value.connectionInfoBySeat === undefined ||
+      (isRecord(value.connectionInfoBySeat) &&
+        Object.values(value.connectionInfoBySeat).every(isConnectionInfo))) &&
     Array.isArray(value.localSeatIDs) &&
     value.localSeatIDs.every((id) => typeof id === 'string') &&
     (value.gameSettings === undefined || isGameSettings(value.gameSettings)) &&
@@ -1235,4 +1261,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function errorMessage(cause: unknown): string {
   return cause instanceof Error ? cause.message : 'Something unexpected happened. Please try again.';
+}
+
+function connectionFailureMessage(reason: string): string {
+  return `WebRTC connection failed: ${reason}. The app tried local and STUN-assisted routes. This Wi-Fi may isolate devices or a firewall may block peer-to-peer traffic; try a personal hotspot or a network that permits device-to-device connections.`;
 }

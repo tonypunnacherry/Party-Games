@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { GameSettingDefinition, GameSettingValue } from '../engine/types';
 import type { GeneralLocalSettings } from '../engine/LocalSettingsStore';
+import type { ConnectionInfo } from '../network/types';
 
 export interface LobbyPlayer {
   id: string;
   name: string;
   connected: boolean;
+  connectionInfo?: ConnectionInfo;
 }
 
 interface LobbyScreenProps {
@@ -114,6 +116,14 @@ export function LobbyScreen({
                     : <span class="player-name">{player.name}</span>}
                   <span class={`connection-state ${player.connected ? 'online' : ''}`}>{player.connected ? 'Joined' : 'Not connected'}</span>
                 </div>
+                {player.connected && player.connectionInfo && (
+                  <small
+                    class="connection-route"
+                    title={player.connectionInfo.detail ?? 'Estimated from the WebRTC route; network type may be affected by VPNs or router policies.'}
+                  >
+                    {connectionKindLabel(player.connectionInfo.kind)}
+                  </small>
+                )}
                 {localSeat && (
                   <SeatPinRow
                     seatName={player.name}
@@ -186,6 +196,16 @@ export function LobbyScreen({
       )}
     </section>
   );
+}
+
+function connectionKindLabel(kind: ConnectionInfo['kind']): string {
+  switch (kind) {
+    case 'checking': return 'Checking connection route…';
+    case 'offline-hotspot': return 'Likely offline hotspot';
+    case 'same-wifi': return 'Likely online · same Wi-Fi';
+    case 'across-wifi': return 'Likely online · across Wi-Fi';
+    case 'unknown': return 'Network type unknown';
+  }
 }
 
 function PlayerNameField({
