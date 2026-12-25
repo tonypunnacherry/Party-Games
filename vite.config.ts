@@ -23,11 +23,13 @@ export default defineConfig({
         display: 'standalone',
         start_url: './',
         scope: './',
+        launch_handler: { client_mode: ['focus-existing', 'auto'] },
         icons: [{ src: './party.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }],
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,woff2,png,webmanifest}'],
         navigateFallback: 'index.html',
+        navigateFallbackAllowlist: [/./],
       },
     }),
   ],

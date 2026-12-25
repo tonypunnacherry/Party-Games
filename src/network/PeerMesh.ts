@@ -121,7 +121,7 @@ export class PeerMesh implements IMeshTransport {
     this.role = options.role;
     this.iceServers = options.iceServers ?? [];
     this.maxPeers = options.maxPeers ?? 9;
-    this.iceCompleteTimeoutMs = options.iceCompleteTimeoutMs ?? 6000;
+    this.iceCompleteTimeoutMs = options.iceCompleteTimeoutMs ?? 10000;
     this.connectionTimeoutMs = options.connectionTimeoutMs ?? 25000;
     this.createPeer = options.createPeer ?? defaultPeerFactory;
   }

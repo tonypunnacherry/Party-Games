@@ -10,7 +10,8 @@ import { defaultGameSettings, resolveGameSettings } from './engine/settings';
 import { defaultGameId, findGameRuntime, gameCatalog, getGameRuntime } from './games/catalog';
 import type { RuntimeBridge, RuntimeGameState } from './games/runtime';
 import { PeerMesh } from './network/PeerMesh';
-import { decodeSignal, encodeSignal } from './network/SignalCodec';
+import { getNetworkProfile, iceServersForProfile } from './network/connectionManager';
+import { decodeSignal, encodeSignalUrl } from './network/SignalCodec';
 import { isConnectionInfo } from './network/types';
 import type { ConnectionInfo } from './network/types';
 import { HomeScreen } from './ui/HomeScreen';
@@ -27,10 +28,6 @@ import { playerDisplayName } from './ui/playerNames';
 type Screen = 'home' | 'pairing' | 'lobby' | 'game';
 type PairingStep = 'offer' | 'answer' | 'waiting';
 const MAX_PLAYER_SEATS = 10;
-const AUTO_ICE_SERVERS: RTCIceServer[] = [
-  { urls: 'stun:stun.l.google.com:19302' },
-  { urls: 'stun:stun.cloudflare.com:3478' },
-];
 
 interface SavedHostData {
   gameId?: string;
@@ -142,9 +139,14 @@ export function App() {
     const saved = initialSnapshot?.state as SavedHostData | undefined;
     return getGameRuntime(initialGameId).isCompatibleState(saved?.engineState);
   });
+  const incomingSignalIds = useRef(new Set<string>());
 
   selectedGameIdRef.current = selectedGameId;
   playerNamesRef.current = playerNames;
+
+  useEffect(() => {
+    void getNetworkProfile();
+  }, []);
 
   const updateLocalSeats = useCallback((ids: string[]) => {
     localSeatIdsRef.current = ids;
@@ -359,9 +361,10 @@ export function App() {
     try {
       setError('');
       if (!preserveMesh) {
+        const networkProfile = await getNetworkProfile();
         const mesh = new PeerMesh({
           role: 'host',
-          iceServers: [...AUTO_ICE_SERVERS],
+          iceServers: iceServersForProfile(networkProfile),
         });
         meshRef.current = mesh;
         mesh.onMessage((peerId, message) => {
@@ -482,7 +485,7 @@ export function App() {
       const offer = await mesh.createOffer(`peer-${nextOffer.current++}`);
       setPairingRole('host');
       setPairingStep('offer');
-      setSignal(encodeSignal(offer));
+      setSignal(encodeSignalUrl(offer));
       setScreen(returnScreen ?? 'pairing');
     } catch (cause) {
       if (operation !== hostOfferOperation.current) return;
@@ -632,10 +635,11 @@ export function App() {
     pushLobbyRoster();
   }, [gameState?.ctx.gameover, pairingRole, pushLobbyRoster, session]);
 
-  const configureJoinMesh = useCallback(() => {
+  const configureJoinMesh = useCallback(async () => {
+    const networkProfile = await getNetworkProfile();
     const mesh = new PeerMesh({
       role: 'peer',
-      iceServers: [...AUTO_ICE_SERVERS],
+      iceServers: iceServersForProfile(networkProfile),
     });
     meshRef.current = mesh;
     mesh.onMessage((_peerId, message) => {
@@ -715,13 +719,12 @@ export function App() {
     });
   }, [localSettingsStore, session, updateLocalSeats]);
 
-  const beginJoin = useCallback(() => {
+  const beginJoin = useCallback(async () => {
     closeMesh();
     seatByPeer.current.clear();
     seatTokensRef.current = [session.getOrCreateSeatToken(0)];
     updateLocalSeats(['pending-0']);
     setPlayers([{ id: '0', name: 'Host', connected: true }, { id: 'pending-0', name: 'You', connected: true }]);
-    configureJoinMesh();
     setPairingRole('join');
     setPairingStep('offer');
     setSignal('');
@@ -729,6 +732,7 @@ export function App() {
     gameStartedRef.current = false;
     setGameStarted(false);
     setScreen('pairing');
+    await configureJoinMesh();
   }, [closeMesh, configureJoinMesh, session, updateLocalSeats]);
 
   const retryPairing = useCallback(() => {
@@ -738,7 +742,7 @@ export function App() {
       return;
     }
     closeMesh();
-    configureJoinMesh();
+    void configureJoinMesh();
     setSignal('');
     setPairingStep('offer');
   }, [closeMesh, configureJoinMesh, launchHost, pairingRole]);
@@ -753,13 +757,14 @@ export function App() {
     }
   }, [beginHost, beginJoin]);
 
-  const handleScan = useCallback(async (text: string) => {
+  const handleScan = useCallback(async (text: string, roleOverride?: PairingRole): Promise<boolean> => {
     try {
       setError('');
       const payload = decodeSignal(text);
+      const activeRole = roleOverride ?? pairingRole;
       const mesh = meshRef.current;
       if (!mesh) throw new Error('Start pairing before scanning a code.');
-      if (pairingRole === 'host') {
+      if (activeRole === 'host') {
         if (payload.kind !== 'answer') {
           throw new Error('This is the host invite code, not the reply code. Paste it in the Join a game tab. Then paste the reply code from that tab here.');
         }
@@ -794,7 +799,7 @@ export function App() {
         refreshHostRoster();
         setPairingStep('waiting');
         setSignal('');
-        return;
+        return true;
       }
 
       if (payload.kind !== 'offer') {
@@ -803,13 +808,27 @@ export function App() {
       const answer = await mesh.acceptOffer(payload);
       const token = seatTokensRef.current[0] ?? session.getOrCreateSeatToken(0);
       seatTokensRef.current = [token];
-      setSignal(encodeSignal({ ...answer, playerToken: token }));
+      setSignal(encodeSignalUrl({ ...answer, playerToken: token }));
       setPairingStep('answer');
       session.saveHostPeerId(payload.peerId);
+      return true;
+    } catch (cause) {
+      setError(errorMessage(cause));
+      return false;
+    }
+  }, [pairingRole, refreshHostRoster, saveHostRoster, session]);
+
+  const handleLaunchedSignal = useCallback(async (url: string) => {
+    try {
+      const payload = decodeSignal(url);
+      if (payload.kind === 'offer') {
+        await beginJoin();
+      }
+      await handleScan(url, payload.kind === 'offer' ? 'join' : 'host');
     } catch (cause) {
       setError(errorMessage(cause));
     }
-  }, [pairingRole, refreshHostRoster, saveHostRoster, session]);
+  }, [beginJoin, handleScan]);
 
   const addPlayerDevice = useCallback(() => {
     if (pairingRole !== 'host' || !meshRef.current) return;
@@ -1046,6 +1065,56 @@ export function App() {
   }, [pinStore]);
 
   const pairScan = useCallback((text: string) => { void handleScan(text); }, [handleScan]);
+
+  useEffect(() => {
+    const processUrl = (url: string) => {
+      if (!/#(?:o|a)=/.test(url)) return;
+      const id = url.slice(url.indexOf('#'));
+      if (incomingSignalIds.current.has(id)) return;
+      incomingSignalIds.current.add(id);
+      void handleLaunchedSignal(url);
+    };
+    const onHashChange = () => processUrl(window.location.href);
+    window.addEventListener('hashchange', onHashChange);
+    processUrl(window.location.href);
+
+    const launchQueueWindow = window as Window & {
+      launchQueue?: {
+        setConsumer: (consumer: (params: { targetURL?: string }) => void) => void;
+      };
+    };
+    launchQueueWindow.launchQueue?.setConsumer(({ targetURL }) => {
+      if (targetURL) processUrl(targetURL);
+    });
+
+    if (typeof BroadcastChannel !== 'undefined') {
+      const channel = new BroadcastChannel('party-games-answer-handoff');
+      const onMessage = (event: MessageEvent<unknown>) => {
+        if (
+          !isRecord(event.data) ||
+          event.data.type !== 'answer-link' ||
+          typeof event.data.id !== 'string' ||
+          typeof event.data.url !== 'string'
+        ) return;
+        if (pairingRole !== 'host' || incomingSignalIds.current.has(event.data.id)) return;
+        if (!meshRef.current) return;
+        const id = event.data.id;
+        incomingSignalIds.current.add(id);
+        void handleScan(event.data.url).then((accepted) => {
+          if (!accepted) incomingSignalIds.current.delete(id);
+          channel.postMessage({ type: 'answer-link-result', id, accepted });
+        });
+      };
+      channel.addEventListener('message', onMessage);
+      return () => {
+        window.removeEventListener('hashchange', onHashChange);
+        channel.removeEventListener('message', onMessage);
+        channel.close();
+      };
+    }
+
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [handleLaunchedSignal, handleScan, pairingRole]);
 
   useEffect(() => {
     if (screen !== 'game') return;

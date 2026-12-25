@@ -71,7 +71,7 @@ describe('PeerMesh', () => {
     expect(factory).toHaveBeenCalledWith(expect.objectContaining({
       initiator: true,
       trickle: false,
-      iceCompleteTimeout: 6000,
+      iceCompleteTimeout: 10000,
       config: { iceServers: [] },
     }));
     const signal = { type: 'offer', sdp: 'mock-sdp' } as SignalData;

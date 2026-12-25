@@ -131,8 +131,21 @@ export function PairingModal({
     try {
       if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable in this browser.');
       await navigator.clipboard.writeText(signal);
-      setCopyFeedback(`${step === 'answer' ? 'Reply' : 'Host'} code copied. Paste it in the other tab.`);
+      setCopyFeedback(`${step === 'answer' ? 'Reply' : 'Host'} link copied.`);
     } catch (cause) {
+      setCameraError(errorMessage(cause));
+    }
+  };
+
+  const shareSignal = async () => {
+    try {
+      if (!navigator.share) throw new Error('Link sharing is unavailable in this browser.');
+      await navigator.share({
+        title: step === 'answer' ? 'Party Games reply' : 'Party Games invite',
+        url: signal,
+      });
+    } catch (cause) {
+      if (cause instanceof DOMException && cause.name === 'AbortError') return;
       setCameraError(errorMessage(cause));
     }
   };
@@ -182,8 +195,13 @@ export function PairingModal({
               {qrData ? <img src={qrData} alt={`${step === 'answer' ? 'Reply' : 'Host invite'} QR code`} /> : <div class="qr-loading">Preparing QR…</div>}
             </div>
             <button class="button button-secondary" onClick={() => void copySignal()}>
-              Copy {step === 'answer' ? 'reply' : 'invite'} code
+              Copy {step === 'answer' ? 'reply' : 'invite'} link
             </button>
+            {typeof navigator.share === 'function' && (
+              <button class="button button-secondary" onClick={() => void shareSignal()}>
+                Share link
+              </button>
+            )}
             {copyFeedback && <p class="copy-feedback" role="status">{copyFeedback}</p>}
           </section>
         )}
